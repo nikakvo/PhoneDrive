@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PhoneDrive</string>
+    <string name="tile_label">PhoneDrive</string>
+    <string name="channel_hosting">Hosting</string>
+    <string name="channel_hosting_desc">Shown while a disk image is exposed to the PC</string>
+</resources>

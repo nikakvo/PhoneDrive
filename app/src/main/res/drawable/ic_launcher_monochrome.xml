@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed icon (Android 13+): the same shapes in one colour, no glow and no screen fill. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.86"
+        android:scaleY="0.86">
+        <path
+            android:pathData="M69.32,39.14 A20,20 0 0 1 69.32,64.86 M38.68,64.86 A20,20 0 0 1 38.68,39.14"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="2.6" />
+        <path
+            android:pathData="M75.30,37.09 A26,26 0 0 1 75.30,66.91 M32.70,66.91 A26,26 0 0 1 32.70,37.09"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="2.6" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M52,83h4v16h-4z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M51.5,76.5h5a1.5,1.5 0,0 1,1.5 1.5v4.5a1.5,1.5 0,0 1,-1.5 1.5h-5a1.5,1.5 0,0 1,-1.5 -1.5v-4.5a1.5,1.5 0,0 1,1.5 -1.5z" />
+        <path
+            android:pathData="M46.5,27h15a6,6 0,0 1,6 6v38a6,6 0,0 1,-6 6h-15a6,6 0,0 1,-6 -6v-38a6,6 0,0 1,6 -6z"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="3" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M54,38L45,48.5H50.5V61H57.5V48.5H63Z" />
+    </group>
+</vector>

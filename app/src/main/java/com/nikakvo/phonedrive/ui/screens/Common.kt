@@ -1,0 +1,182 @@
+package com.nikakvo.phonedrive.ui.screens
+
+import android.content.ClipData
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.nikakvo.phonedrive.ui.Busy
+import com.nikakvo.phonedrive.ui.theme.AppBarBlue
+import com.nikakvo.phonedrive.ui.theme.Ok
+import kotlinx.coroutines.launch
+
+val LocalSnackbar = staticCompositionLocalOf { SnackbarHostState() }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PdTopBar(
+    title: String,
+    onBack: (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    TopAppBar(
+        title = { Text(title) },
+        navigationIcon = {
+            if (onBack != null) IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            }
+        },
+        actions = actions,
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = AppBarBlue,
+            titleContentColor = Color.White,
+            navigationIconContentColor = Color.White,
+            actionIconContentColor = Color.White,
+        ),
+    )
+}
+
+@Composable
+fun BusyDialog(busy: Busy, onCancel: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = {},
+        confirmButton = {
+            if (busy.cancellable) TextButton(onClick = onCancel) { Text("CANCEL") }
+        },
+        text = {
+            val p = busy.progress
+            if (p == null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(28.dp))
+                    Spacer(Modifier.width(20.dp))
+                    Text(busy.title)
+                }
+            } else {
+                // Real progress only: the bar moves when a step has really finished. No animation, so the bar
+                // always shows the same value as the step line (steps can be milliseconds apart).
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(busy.title)
+                    LinearProgressIndicator(
+                        progress = { p },
+                        modifier = Modifier.fillMaxWidth().height(6.dp),
+                        color = if (p >= 1f) Ok else AppBarBlue,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                        strokeCap = StrokeCap.Round,
+                        gapSize = 0.dp,
+                        drawStopIndicator = {},
+                    )
+                    Text(
+                        (busy.step ?: "Starting...") + "   ${(p * 100).toInt()} %",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+    )
+}
+
+/** Size units offered in size fields. */
+enum class SizeUnit(val label: String, val bytes: Long) {
+    MB("MB", 1024L * 1024), GB("GB", 1024L * 1024 * 1024)
+}
+
+/** Number field + MB/GB unit picker. Returns bytes through [onBytes] (null when the text is not a number). */
+@Composable
+fun SizeField(
+    label: String,
+    text: String,
+    onText: (String) -> Unit,
+    unit: SizeUnit,
+    onUnit: (SizeUnit) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var open by remember { mutableStateOf(false) }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = { v -> onText(v.filter { it.isDigit() || it == '.' || it == ',' }) },
+            label = { Text(label) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier.weight(1f),
+        )
+        Row {
+            OutlinedButton(onClick = { open = true }) { Text(unit.label) }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                SizeUnit.entries.forEach { u ->
+                    DropdownMenuItem(text = { Text(u.label) }, onClick = { onUnit(u); open = false })
+                }
+            }
+        }
+    }
+}
+
+/** Number typed in a size field, or null when it is not a number. */
+fun sizeNumber(text: String): Double? = text.replace(',', '.').toDoubleOrNull()
+
+fun parseSize(text: String, unit: SizeUnit): Long? {
+    val v = text.replace(',', '.').toDoubleOrNull() ?: return null
+    if (v <= 0) return null
+    return (v * unit.bytes).toLong()
+}
+
+@Composable
+fun SectionHeader(text: String) {
+    Text(
+        text,
+        color = MaterialTheme.colorScheme.primary,
+        style = MaterialTheme.typography.labelLarge,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp),
+    )
+}
+
+/** Returns a function that puts plain text on the clipboard (LocalClipboard, the non-deprecated API). */
+@Composable
+fun rememberCopyText(): (String) -> Unit {
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    return remember(clipboard, scope) {
+        { text -> scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("PhoneDrive", text))) } }
+    }
+}

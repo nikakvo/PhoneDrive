@@ -1,0 +1,70 @@
+package com.nikakvo.phonedrive.root
+
+import com.topjohnwu.superuser.Shell
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** Result of one root shell command. */
+data class ShellResult(val code: Int, val out: List<String>, val err: List<String>) {
+    val ok get() = code == 0
+    val text get() = out.joinToString("\n")
+    val errorText get() = (err.ifEmpty { out }).joinToString("\n").trim()
+}
+
+object RootShell {
+
+    /** Single-quote a value for sh. */
+    fun q(s: String): String = "'" + s.replace("'", "'\\''") + "'"
+
+    /** Configure libsu once, before the first shell is created. */
+    fun init() {
+        Shell.enableVerboseLogging = false
+        Shell.setDefaultBuilder(
+            Shell.Builder.create()
+                // Global mount namespace: /data/media paths and configfs look the same as for the kernel.
+                .setFlags(Shell.FLAG_MOUNT_MASTER)
+                .setTimeout(15)
+        )
+    }
+
+    /** True when the main shell has root. Asks for root the first time. */
+    suspend fun hasRoot(): Boolean = withContext(Dispatchers.IO) {
+        // A shell cached after a denied request stays non-root; drop it so Retry asks again.
+        Shell.getCachedShell()?.let { if (!it.isRoot) runCatching { it.close() } }
+        runCatching { Shell.getShell().isRoot }.getOrDefault(false)
+    }
+
+    /** Runs a short command on the shared main root shell. */
+    suspend fun run(cmd: String): ShellResult = withContext(Dispatchers.IO) {
+        val out = ArrayList<String>()
+        val err = ArrayList<String>()
+        // Run in a subshell: the scripts end with `exit N`, and an exit in the shared shell would kill it
+        // before libsu prints its end marker (the result code is then lost and the shell has to restart).
+        val r = Shell.cmd(subshell(cmd)).to(out, err).exec()
+        ShellResult(r.code, out, err)
+    }
+
+    private fun subshell(cmd: String) = "(\n$cmd\n)"
+
+    /**
+     * Runs a long command (checksum, creating a big image) in its own root shell,
+     * so the main shell stays free for the live status. [jobFile] lets [cancel] stop it.
+     */
+    suspend fun runLong(cmd: String, jobFile: String): ShellResult = withContext(Dispatchers.IO) {
+        val shell = Shell.Builder.create().setFlags(Shell.FLAG_MOUNT_MASTER).build()
+        try {
+            val out = ArrayList<String>()
+            val err = ArrayList<String>()
+            val wrapped = "sh -c ${q("echo \$\$ > ${q(jobFile)}; exec $cmd")}; rc=\$?; rm -f ${q(jobFile)}; exit \$rc"
+            val r = shell.newJob().add(subshell(wrapped)).to(out, err).exec()
+            ShellResult(r.code, out, err)
+        } finally {
+            runCatching { shell.close() }
+        }
+    }
+
+    /** Stops a job started with [runLong]. */
+    suspend fun cancel(jobFile: String) {
+        run("[ -f ${q(jobFile)} ] && kill \$(cat ${q(jobFile)}) 2>/dev/null; rm -f ${q(jobFile)}")
+    }
+}

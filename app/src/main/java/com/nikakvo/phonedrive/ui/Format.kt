@@ -1,0 +1,42 @@
+package com.nikakvo.phonedrive.ui
+
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+fun formatSize(bytes: Long): String {
+    if (bytes < 1024) return "$bytes B"
+    val units = listOf("KB", "MB", "GB", "TB")
+    var v = bytes.toDouble() / 1024
+    var i = 0
+    while (v >= 1024 && i < units.lastIndex) { v /= 1024; i++ }
+    return if (v >= 100 || v == Math.floor(v)) String.format(Locale.getDefault(), "%.0f %s", v, units[i])
+    else String.format(Locale.getDefault(), "%.1f %s", v, units[i])
+}
+
+/** Fixed English format, like the rest of the UI (the system language would mix in e.g. Bulgarian words). */
+fun formatDate(epochSeconds: Long): String =
+    SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ENGLISH).format(Date(epochSeconds * 1000))
+
+/** Human label for /sys/class/udc/<udc>/current_speed values. */
+fun speedLabel(speed: String): String = when (speed.lowercase()) {
+    "low-speed" -> "USB 1.0 low speed (1.5 Mbit/s)"
+    "full-speed" -> "USB 1.1 full speed (12 Mbit/s)"
+    "high-speed" -> "USB 2.0 high speed (480 Mbit/s)"
+    "super-speed" -> "USB 3 SuperSpeed (5 Gbit/s)"
+    "super-speed-plus" -> "USB 3 SuperSpeed+ (10 Gbit/s)"
+    "", "unknown" -> "no connection"
+    else -> speed
+}
+
+fun isSuperSpeed(speed: String) = speed.lowercase().startsWith("super-speed")
+
+/** Short reason for the banner and the notification when the PC does not have the drive (yet). */
+fun linkReason(l: com.nikakvo.phonedrive.usb.Link): String = when (l) {
+    com.nikakvo.phonedrive.usb.Link.CONNECTED -> "connected"
+    com.nikakvo.phonedrive.usb.Link.WAITING -> "waiting for the PC"
+    com.nikakvo.phonedrive.usb.Link.RECONNECTING -> "reconnecting the USB port"
+    com.nikakvo.phonedrive.usb.Link.POWER_ONLY -> "power only, no USB data link"
+    com.nikakvo.phonedrive.usb.Link.DROPPING -> "USB link keeps dropping"
+    com.nikakvo.phonedrive.usb.Link.NO_CABLE -> "cable not connected"
+}

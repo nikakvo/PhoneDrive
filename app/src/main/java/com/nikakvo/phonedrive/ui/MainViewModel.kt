@@ -1,0 +1,312 @@
+package com.nikakvo.phonedrive.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.nikakvo.phonedrive.PhoneDriveApp
+import com.nikakvo.phonedrive.data.ChecksumType
+import com.nikakvo.phonedrive.data.Content
+import com.nikakvo.phonedrive.data.Detect
+import com.nikakvo.phonedrive.data.Expected
+import com.nikakvo.phonedrive.data.ImageFile
+import com.nikakvo.phonedrive.data.FsLayout
+import com.nikakvo.phonedrive.data.Images
+import com.nikakvo.phonedrive.data.Settings
+import com.nikakvo.phonedrive.root.RootShell
+import com.nikakvo.phonedrive.usb.Gadget
+import com.nikakvo.phonedrive.usb.HostController
+import com.nikakvo.phonedrive.usb.HostMode
+import com.nikakvo.phonedrive.usb.UsbMonitor
+import com.nikakvo.phonedrive.usb.UsbState
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+enum class Startup { CHECKING, NO_ROOT, NO_GADGET, READY }
+
+/** A long-running job shown in a dialog (create, resize, checksum). */
+/**
+ * A running job. [progress] 0..1 = a bar with real progress (steps done of all steps), null = spinner only;
+ * [step] = the step that runs now.
+ */
+data class Busy(val title: String, val cancellable: Boolean, val progress: Float? = null, val step: String? = null)
+
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val prefs = PhoneDriveApp.prefs
+
+    val usb: StateFlow<UsbState?> = UsbMonitor.state
+    val settings: StateFlow<Settings> = prefs.settings.stateIn(viewModelScope, SharingStarted.Eagerly, Settings())
+    private val kernelFlow = MutableStateFlow<String?>(null)
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val cdCapped: StateFlow<Boolean?> = kernelFlow
+        .flatMapLatest { k -> if (k == null) flowOf(null) else prefs.cdCapped(k) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val created: StateFlow<Set<String>> = prefs.createdImages.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    private val _startup = MutableStateFlow(Startup.CHECKING)
+    val startup = _startup.asStateFlow()
+
+    private val _images = MutableStateFlow<List<ImageFile>>(emptyList())
+    val images = _images.asStateFlow()
+
+    private val _listError = MutableStateFlow<String?>(null)
+    val listError = _listError.asStateFlow()
+
+    private val _hasCdrom = MutableStateFlow(true)
+    val hasCdrom = _hasCdrom.asStateFlow()
+
+    /** Detected content per image (key: root path). Cached by path + size + mtime. */
+    private val _contents = MutableStateFlow<Map<String, Content>>(emptyMap())
+    val contents = _contents.asStateFlow()
+    private val detectCache = HashMap<String, Pair<String, Content>>()
+    private var detectJob: Job? = null
+
+    private val _free = MutableStateFlow<Long?>(null)
+    val free = _free.asStateFlow()
+
+    private val _busy = MutableStateFlow<Busy?>(null)
+    val busy = _busy.asStateFlow()
+
+    /** One-shot messages for the snackbar. */
+    private val _messages = Channel<String>(Channel.BUFFERED)
+    val messages = _messages.receiveAsFlow()
+    private fun say(text: String?) { if (!text.isNullOrBlank()) _messages.trySend(text) }
+
+    init {
+        start()
+        // After an eject (from the app, the notification or the tile) the PC may have changed the image
+        // (writable host, format): reload the list so size, date and the content line are read again.
+        // Unchanged files come from the detection cache, so this is cheap.
+        viewModelScope.launch {
+            var last = ""
+            UsbMonitor.state.collect { s ->
+                val f = s?.file ?: return@collect
+                if (last.isNotEmpty() && f.isEmpty() && _startup.value == Startup.READY) refresh()
+                last = f
+            }
+        }
+    }
+
+    fun start() {
+        viewModelScope.launch {
+            _startup.value = Startup.CHECKING
+            if (!RootShell.hasRoot()) { _startup.value = Startup.NO_ROOT; return@launch }
+            val paths = Gadget.paths()
+            if (paths == null) { _startup.value = Startup.NO_GADGET; return@launch }
+            _hasCdrom.value = paths.hasCdrom
+            kernelFlow.value = Gadget.kernel()
+            _startup.value = Startup.READY
+            // No folder is made by itself: on the first start the user chooses or creates one.
+            refresh()
+            // An image may still be hosted from before (app was closed); bring the notification back.
+            val s = Gadget.readState()
+            if (s.loaded) HostController.ensureService(getApplication())
+        }
+    }
+
+    /**
+     * Retry on the "Root access required" screen. KernelSU/SukiSU give root only to app processes started after
+     * root was allowed: a process that started while it was off stays without root. So when root is still missing,
+     * [restart] restarts the app process (one tap = one restart, no loop).
+     */
+    fun retry(restart: () -> Unit) {
+        viewModelScope.launch {
+            _startup.value = Startup.CHECKING
+            if (RootShell.hasRoot()) start() else restart()
+        }
+    }
+
+    fun refresh() {
+        viewModelScope.launch {
+            val dir = prefs.current().imageDir
+            if (dir.isEmpty()) {
+                _images.value = emptyList(); _listError.value = null; _free.value = null
+                return@launch
+            }
+            Images.list(dir)
+                .onSuccess { _images.value = it; _listError.value = null; detectAll(it) }
+                .onFailure { _images.value = emptyList(); _listError.value = it.message }
+            _free.value = Images.freeSpace(dir)
+        }
+    }
+
+    /** Detects the content of every image in the background, reusing results for unchanged files. */
+    private fun detectAll(list: List<ImageFile>) {
+        detectJob?.cancel()
+        detectJob = viewModelScope.launch {
+            val known = HashMap<String, Content>()
+            list.forEach { img -> detectCache[img.rootPath]?.takeIf { it.first == key(img) }?.let { known[img.rootPath] = it.second } }
+            _contents.value = known.toMap()
+            for (img in list) {
+                if (known.containsKey(img.rootPath)) continue
+                val c = runCatching { Detect.detect(img) }.getOrNull() ?: continue
+                detectCache[img.rootPath] = key(img) to c
+                known[img.rootPath] = c
+                _contents.value = known.toMap()
+            }
+        }
+    }
+
+    private fun key(img: ImageFile) = "${img.size}|${img.modified}"
+
+    /** Compares the image with the checksum list next to it. [onResult] gets (expected, actual) or null + message. */
+    fun verify(img: ImageFile, onResult: (Expected, String) -> Unit) {
+        viewModelScope.launch {
+            val exp = Images.findExpected(img, _images.value)
+            if (exp == null) {
+                val lists = _images.value.filter { Detect.isChecksumFile(it.name) }.map { it.name }
+                if (lists.isEmpty()) {
+                    say("No checksum for ${img.name} found. Put the official SHA256SUMS (or ${img.name}.sha256) into the same folder.")
+                    return@launch
+                }
+                // No line has this name (the image was renamed after download): calculate the checksum once and
+                // look it up among ALL checksums of the lists here.
+                val listed = Images.allListed(_images.value)
+                val type = listed.maxByOrNull { (t, m) -> m.size * 10 + (if (t == ChecksumType.SHA256) 1 else 0) }?.key
+                if (type == null) { say("The checksum lists here have no lines PhoneDrive can read."); return@launch }
+                _busy.value = Busy("Calculating ${type.label} of ${img.name} to find it in ${lists.size} list(s)...", cancellable = true)
+                Images.checksum(img.rootPath, type)
+                    .onSuccess { actual ->
+                        val hit = listed[type]?.get(actual.lowercase())
+                        val shown = lists.take(3).joinToString(", ") + if (lists.size > 3) ", ..." else ""
+                        val e = if (hit != null) Expected(type, actual.lowercase(), hit.second, listedName = hit.first)
+                        else Expected(type, "", shown)
+                        onResult(e, actual.lowercase())
+                    }
+                    .onFailure { say(it.message) }
+                _busy.value = null
+                return@launch
+            }
+            _busy.value = Busy("Checking ${img.name} against ${exp.source}...", cancellable = true)
+            Images.checksum(img.rootPath, exp.type)
+                .onSuccess { onResult(exp, it.lowercase()) }
+                .onFailure { say(it.message) }
+            _busy.value = null
+        }
+    }
+
+    fun host(img: ImageFile, mode: HostMode) {
+        viewModelScope.launch {
+            HostController.host(getApplication(), img.rootPath, mode)
+                .onSuccess { warn -> say(warn ?: "Hosting ${img.name} (${mode.short})") }
+                .onFailure { say(it.message) }
+        }
+    }
+
+    fun eject() {
+        viewModelScope.launch {
+            HostController.eject()
+                .onSuccess { say("Ejected") }
+                .onFailure { say(it.message) }
+        }
+    }
+
+    /** Creates an empty image. Calls [onCreated] with the new file so the screen can offer to host it. */
+    fun create(
+        fileName: String, size: Long, fs: FsLayout.Fs?, table: FsLayout.Table, label: String,
+        onError: (String) -> Unit, onCreated: (ImageFile) -> Unit,
+    ) {
+        // With a file system or a table: whole MiB, so the partition (from 1 MiB) ends on a MiB boundary too.
+        val bytes = if (fs == null && table == FsLayout.Table.NONE) size else size - size % (1024L * 1024)
+        val title = when {
+            fs == null && table == FsLayout.Table.NONE -> "Creating $fileName..."
+            fs == null -> "Creating $fileName with a ${table.label} partition table..."
+            table == FsLayout.Table.NONE -> "Creating $fileName with ${fs.label}, no partition table..."
+            else -> "Creating $fileName with ${table.label} and ${fs.label}..."
+        }
+        val steps = Images.formatSteps(fs, table)
+        viewModelScope.launch {
+            if (prefs.current().imageDir.isEmpty()) { onError("Choose an images folder first (Settings - Images folder)."); return@launch }
+            _busy.value = Busy(title, cancellable = false, progress = 0f, step = null)
+            val dir = prefs.current().imageDir
+            Images.createFormatted(dir, fileName, bytes, fs, table, label, getApplication<Application>().cacheDir) { i ->
+                _busy.value = Busy(title, false, progress = i.toFloat() / steps.size,
+                    step = "Step ${i + 1} of ${steps.size}: ${steps[i]}")
+            }
+                .onSuccess { path ->
+                    // Every step has finished: show the full bar for a moment, then the "Image created" dialog.
+                    _busy.value = Busy(title, false, progress = 1f, step = "Done - the image is ready")
+                    delay(500)
+                    prefs.addCreated(path)
+                    refresh()
+                    onCreated(ImageFile(path, fileName, bytes, System.currentTimeMillis() / 1000))
+                }
+                .onFailure { onError(it.message ?: "Creating the image failed.") }
+            _busy.value = null
+        }
+    }
+
+    fun grow(img: ImageFile, bytes: Long) {
+        viewModelScope.launch {
+            _busy.value = Busy("Resizing ${img.name}...", cancellable = false)
+            Images.grow(img.rootPath, bytes)
+                .onSuccess { say("${img.name} is now ${formatSize(bytes)}") }
+                .onFailure { say(it.message) }
+            _busy.value = null
+            refresh()
+        }
+    }
+
+    fun rename(img: ImageFile, newName: String) {
+        viewModelScope.launch {
+            Images.rename(img.rootPath, newName)
+                .onSuccess { prefs.renameCreated(img.rootPath, it); say("Renamed to $newName") }
+                .onFailure { say(it.message) }
+            refresh()
+        }
+    }
+
+    fun delete(img: ImageFile) {
+        viewModelScope.launch {
+            Images.delete(img.rootPath)
+                .onSuccess { prefs.removeCreated(img.rootPath); say("Deleted ${img.name}") }
+                .onFailure { say(it.message) }
+            refresh()
+        }
+    }
+
+    fun checksum(img: ImageFile, type: ChecksumType, onResult: (String) -> Unit) {
+        viewModelScope.launch {
+            _busy.value = Busy("Calculating ${type.label} of ${img.name}...", cancellable = true)
+            Images.checksum(img.rootPath, type)
+                .onSuccess(onResult)
+                .onFailure { say(it.message) }
+            _busy.value = null
+        }
+    }
+
+    fun cancelBusy() {
+        viewModelScope.launch { Images.cancelJob() }
+    }
+
+    fun setImageDir(dir: String) {
+        viewModelScope.launch {
+            prefs.setImageDir(dir)
+            Images.ensureDir(dir)
+            refresh()
+        }
+    }
+
+    fun setKeepAwake(v: Boolean) { viewModelScope.launch { prefs.setKeepAwake(v) } }
+
+    suspend fun subDirs(dir: String) = Images.subDirs(dir)
+
+    /** Makes the folder [name] inside [parent] (owner and SELinux label like a normal user folder). */
+    suspend fun createFolder(parent: String, name: String): Result<String> {
+        val path = "$parent/$name"
+        return Images.ensureDir(path).map { path }
+    }
+
+    suspend fun currentDir() = prefs.settings.first().imageDir
+}
