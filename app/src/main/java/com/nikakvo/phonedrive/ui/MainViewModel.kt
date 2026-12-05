@@ -13,6 +13,9 @@ import com.nikakvo.phonedrive.data.SortBy
 import com.nikakvo.phonedrive.data.ImageFile
 import com.nikakvo.phonedrive.data.FsLayout
 import com.nikakvo.phonedrive.data.Images
+import com.nikakvo.phonedrive.data.Packed
+import com.nikakvo.phonedrive.data.Unpack
+import com.nikakvo.phonedrive.data.UnpackPlan
 import com.nikakvo.phonedrive.data.Settings
 import com.nikakvo.phonedrive.root.RootShell
 import com.nikakvo.phonedrive.usb.Gadget
@@ -339,7 +342,41 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun cancelBusy() {
+        Unpack.cancel()
         viewModelScope.launch { Images.cancelJob() }
+    }
+
+    /** What unpacking [img] will do (name, size, free space), or why it cannot. */
+    suspend fun unpackPlan(img: ImageFile, packed: Packed): Result<UnpackPlan> =
+        Unpack.plan(img, packed, images.value.map { it.name }, prefs.current().imageDir)
+
+    /** Unpacks [img] into an image next to it, with progress and Cancel. [deleteAfter] removes [img] when done. */
+    fun unpack(img: ImageFile, plan: UnpackPlan, deleteAfter: Boolean) {
+        viewModelScope.launch {
+            val title = "Unpacking ${img.name}..."
+            _busy.value = Busy(title, cancellable = true, progress = 0f, step = null)
+            Unpack.run(getApplication(), img, plan) { read, total, written ->
+                val total2 = plan.size
+                _busy.value = Busy(
+                    title, cancellable = true,
+                    progress = if (total2 != null && total2 > 0) (written.toFloat() / total2).coerceIn(0f, 1f)
+                    else if (total > 0) (read.toFloat() / total).coerceIn(0f, 1f) else 0f,
+                    step = formatSize(written) + (total2?.let { " of " + formatSize(it) } ?: "") + " unpacked",
+                )
+            }
+                .onSuccess {
+                    _busy.value = Busy(title, false, progress = 1f, step = "Done - ${plan.outName} is ready")
+                    delay(500)
+                    if (deleteAfter) {
+                        Images.delete(img.rootPath)
+                        Shortcuts.disableFor(getApplication(), img.rootPath, "${img.name} was deleted")
+                    }
+                    say("Unpacked to ${plan.outName}" + if (deleteAfter) ", ${img.name} deleted" else "")
+                }
+                .onFailure { say(it.message) }
+            _busy.value = null
+            refresh()
+        }
     }
 
     fun setImageDir(dir: String) {

@@ -88,7 +88,8 @@ private val sections = listOf(
             "Blank - no file system yet" to "A new, empty image. Host it Writable and write to it from the PC.",
             "VHD (fixed)" to "A raw disk with a small VHD footer at the end. Works like a disk image.",
             "Apple DMG" to "Only uncompressed DMGs work; most downloaded DMGs are compressed and must be converted first.",
-            "Compressed / archive" to "gzip, xz, bzip2, zstd, ZIP or 7-Zip. Unpack it to .img or .iso first - the PC cannot use it as it is.",
+            "Compressed / archive" to "gzip, xz, bzip2, zstd or ZIP: tap it to unpack it into an image next to it (see " +
+                "Image tools). 7-Zip cannot be unpacked by PhoneDrive - unpack it on the PC.",
             "Cannot be hosted" to "WIM/ESD, QCOW2, VHDX and dynamic VHD files are not raw disks.",
             "Checksum list" to "SHA256SUMS, CHECKSUM, MD5SUMS or *.sha256 / *.md5 files (also with a prefix, like " +
                 "kali-SHA256SUMS.txt), used by Verify against checksum list.",
@@ -224,6 +225,12 @@ private val sections = listOf(
                 "A renamed image has no line with its name, so PhoneDrive looks its checksum up among all lines " +
                 "and tells you which original file it is - or that it is in no list.",
             "Calculate checksum" to "SHA-256, SHA-1, MD5 or SHA-512 of the image.",
+            "Unpack" to "For gzip, xz, bzip2, zstd and ZIP files (also by tapping them). PhoneDrive unpacks them itself, " +
+                "no tools on the phone needed. The new image gets the name without .gz/.xz/... (from a ZIP: the image " +
+                "inside it, or its largest file). The size after unpacking is known in advance for ZIP, xz and most zstd " +
+                "files; PhoneDrive checks the free space first and always keeps 256 MB free. The image is written " +
+                "under a hidden name and appears only when it is complete, so Cancel or a full phone leave nothing " +
+                "behind. Tick \"Delete ... after unpacking\" to remove the packed file when it is done.",
             "Rename" to "Changes the file name.",
             "Resize (grow)" to "Makes the image bigger. Keep the files: the partition and its files stay as they " +
                 "are and the new space is left empty after it - formatting the drive on the PC does not use it. Windows " +

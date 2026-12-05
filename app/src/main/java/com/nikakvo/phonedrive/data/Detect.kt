@@ -30,6 +30,8 @@ data class Content(
     val partitions: Int = 0,
     /** Byte offset of the first partition (0 for a volume without a partition table). */
     val partStart: Long = 0,
+    /** Compressed file PhoneDrive can unpack (null for 7-Zip and everything else). */
+    val packed: Packed? = null,
 ) {
     /** True when CD-ROM mode shows real data. */
     val cdromUseful get() = kind == Kind.HYBRID_ISO || kind == Kind.ISO
@@ -135,6 +137,8 @@ object Detect {
         }
     }
 
+    private fun packedContent(what: String, p: Packed) = Content(Kind.COMPRESSED, "$what - tap to unpack", packed = p)
+
     suspend fun detect(img: ImageFile): Content {
         if (isChecksumFile(img.name)) return Content(Kind.CHECKSUMS, "Checksum list")
         if (img.size < 512) return Content(Kind.UNKNOWN, "Small file - not an image")
@@ -154,12 +158,12 @@ object Detect {
 
         // 1. Containers and compressed files (magic at the start)
         when {
-            s0.at(0, 0x1F, 0x8B) -> return Content(Kind.COMPRESSED, "Compressed (gzip) - unpack to .img first")
-            s0.at(0, 0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00) -> return Content(Kind.COMPRESSED, "Compressed (xz) - unpack to .img first")
-            s0.at(0, 0x42, 0x5A, 0x68) -> return Content(Kind.COMPRESSED, "Compressed (bzip2) - unpack to .img first")
-            s0.at(0, 0x28, 0xB5, 0x2F, 0xFD) -> return Content(Kind.COMPRESSED, "Compressed (zstd) - unpack to .img first")
-            s0.at(0, 0x50, 0x4B, 0x03, 0x04) -> return Content(Kind.COMPRESSED, "ZIP archive - unpack to .img first")
-            s0.at(0, 0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C) -> return Content(Kind.COMPRESSED, "7-Zip archive - unpack to .img first")
+            s0.at(0, 0x1F, 0x8B) -> return packedContent("Compressed (gzip)", Packed.GZIP)
+            s0.at(0, 0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00) -> return packedContent("Compressed (xz)", Packed.XZ)
+            s0.at(0, 0x42, 0x5A, 0x68) -> return packedContent("Compressed (bzip2)", Packed.BZIP2)
+            s0.at(0, 0x28, 0xB5, 0x2F, 0xFD) -> return packedContent("Compressed (zstd)", Packed.ZSTD)
+            s0.at(0, 0x50, 0x4B, 0x03, 0x04) -> return packedContent("ZIP archive", Packed.ZIP)
+            s0.at(0, 0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C) -> return Content(Kind.COMPRESSED, "7-Zip archive - unpack it on the PC")
             s0.ascii(0, 5) == "MSWIM" -> return Content(Kind.UNSUPPORTED, "WIM/ESD archive - cannot be hosted")
             s0.at(0, 0x51, 0x46, 0x49, 0xFB) -> return Content(Kind.UNSUPPORTED, "QCOW2 virtual disk - cannot be hosted")
             s0.ascii(0, 8) == "vhdxfile" -> return Content(Kind.UNSUPPORTED, "VHDX virtual disk - cannot be hosted")

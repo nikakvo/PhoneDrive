@@ -71,7 +71,7 @@ fun AboutScreen(onBack: () -> Unit) {
                 Item("Source code", "github.com/nikakvo/PhoneDrive") { open(REPO_URL) }
                 Item("License", "MIT - open source") { open(LICENSE_URL) }
                 Item("Privacy", "No internet permission, no ads, no tracking, no data collection. Everything stays on the phone.")
-                Item("Built with", "Kotlin, Jetpack Compose and Material 3 (Apache 2.0), libsu by topjohnwu (Apache 2.0), Jetpack DataStore (Apache 2.0)")
+                Item("Built with", "Kotlin, Jetpack Compose and Material 3 (Apache 2.0), libsu by topjohnwu (Apache 2.0), Jetpack DataStore (Apache 2.0), Apache Commons Compress (Apache 2.0), XZ for Java (0BSD), zstd-jni (BSD 2-Clause)")
             }
         }
     }

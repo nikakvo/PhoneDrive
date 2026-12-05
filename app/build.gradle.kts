@@ -77,6 +77,8 @@ android {
 
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        // The commons libraries each bring the same license and notice files (their licenses are listed in About).
+        resources.excludes += listOf("/META-INF/LICENSE*", "/META-INF/NOTICE*", "/META-INF/DEPENDENCIES")
     }
 }
 
@@ -95,6 +97,10 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.libsu.core)
+    // Unpacking ZIP / bzip2 (commons-compress), xz (XZ for Java) and zstd (zstd-jni, Android AAR with native code)
+    implementation(libs.commons.compress)
+    implementation(libs.xz)
+    implementation("com.github.luben:zstd-jni:${libs.versions.zstdJni.get()}@aar")
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
 }

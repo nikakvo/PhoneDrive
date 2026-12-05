@@ -64,6 +64,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
@@ -94,6 +96,9 @@ import com.nikakvo.phonedrive.data.Family
 import com.nikakvo.phonedrive.data.FsLayout
 import com.nikakvo.phonedrive.data.FamilyFilter
 import com.nikakvo.phonedrive.data.ListView
+import com.nikakvo.phonedrive.data.Packed
+import com.nikakvo.phonedrive.data.Unpack as Unpacker
+import com.nikakvo.phonedrive.data.UnpackPlan
 import com.nikakvo.phonedrive.data.SortBy
 import com.nikakvo.phonedrive.data.Kind
 import com.nikakvo.phonedrive.data.ImageFile
@@ -133,6 +138,7 @@ private sealed interface Dlg {
     ) : Dlg
     data class Delete(val img: ImageFile) : Dlg
     data class Shortcut(val img: ImageFile) : Dlg
+    data class Unpack(val img: ImageFile, val packed: Packed) : Dlg
     data class ChecksumPick(val img: ImageFile) : Dlg
     data class ChecksumResult(val img: ImageFile, val type: ChecksumType, val hash: String) : Dlg
     data class Info(val title: String, val text: String) : Dlg
@@ -228,6 +234,7 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
                     items(shown, key = { it.rootPath }) { img ->
                         val hostedMode = usb?.takeIf { it.file == img.rootPath }?.mode
                         val content = contents[img.rootPath]
+                        val packed = content?.packed
                         ImageRow(
                             img = img,
                             content = content,
@@ -236,6 +243,7 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
                             onClick = {
                                 dlg = when {
                                     hostedMode != null -> Dlg.Eject(img)
+                                    packed != null -> Dlg.Unpack(img, packed)
                                     content != null && !content.hostable -> Dlg.Info(img.name, notHostableText(content))
                                     else -> Dlg.Host(img)
                                 }
@@ -310,6 +318,7 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
                             vm.verify(d.img) { exp, actual -> dlg = Dlg.VerifyResult(d.img, exp, actual) }
                         }
                         MenuItem("Calculate checksum") { dlg = Dlg.ChecksumPick(d.img) }
+                        contents[d.img.rootPath]?.packed?.let { p -> MenuItem("Unpack") { dlg = Dlg.Unpack(d.img, p) } }
                         if (contents[d.img.rootPath]?.hostable != false && vm.shortcutsSupported())
                             MenuItem("Add to home screen") { dlg = Dlg.Shortcut(d.img) }
                         MenuItem("Rename", enabled = !hosted) { dlg = Dlg.Rename(d.img) }
@@ -451,6 +460,63 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
                     }
                 },
                 confirmButton = { TextButton(onClick = { dlg = null }) { Text("CANCEL") } },
+            )
+        }
+        is Dlg.Unpack -> {
+            var plan by remember(d) { mutableStateOf<UnpackPlan?>(null) }
+            var error by remember(d) { mutableStateOf<String?>(null) }
+            var deleteAfter by remember(d) { mutableStateOf(false) }
+            LaunchedEffect(d) {
+                vm.unpackPlan(d.img, d.packed).onSuccess { plan = it }.onFailure { error = it.message ?: "Cannot unpack this file." }
+            }
+            val p = plan
+            val need = p?.let { (it.size ?: d.img.size) + Unpacker.RESERVE }
+            val free = p?.free
+            val tooBig = free != null && need != null && free < need
+            AlertDialog(
+                onDismissRequest = { dlg = null },
+                title = { Text("Unpack ${d.img.name}?", maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        when {
+                            error != null -> Text(error.orEmpty(), color = Bad)
+                            p == null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(Modifier.size(20.dp))
+                                Spacer(Modifier.width(12.dp))
+                                Text("Reading ${d.packed.label} file...")
+                            }
+                            else -> {
+                                p.zipEntry?.let { Text("File in the ZIP: ${it.name}") }
+                                Text("New image: ${p.outName}")
+                                Text("Size after unpacking: " + (p.size?.let { formatSize(it) }
+                                    ?: "not known before unpacking - often several times ${formatSize(d.img.size)}"))
+                                p.free?.let { Text("Free on the phone: ${formatSize(it)}") }
+                                if (tooBig) Text(
+                                    "Not enough space: the phone needs ${formatSize(need ?: 0)} free (the image plus " +
+                                        "${formatSize(Unpacker.RESERVE)} kept free).",
+                                    color = Bad,
+                                ) else if (p.size == null) Text(
+                                    "If the space runs out, unpacking stops and nothing is kept.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Row(
+                                    Modifier.fillMaxWidth().clickable { deleteAfter = !deleteAfter },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Checkbox(checked = deleteAfter, onCheckedChange = { deleteAfter = it })
+                                    Text("Delete ${d.img.name} after unpacking")
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = p != null && !tooBig, onClick = {
+                        p?.let { vm.unpack(d.img, it, deleteAfter) }; dlg = null
+                    }) { Text("UNPACK") }
+                },
+                dismissButton = { TextButton(onClick = { dlg = null }) { Text("CANCEL") } },
             )
         }
         is Dlg.Delete -> AlertDialog(
@@ -786,8 +852,9 @@ private fun ChoiceRow(selected: Boolean, title: String, text: String, onClick: (
 }
 
 private fun notHostableText(c: Content): String = when (c.kind) {
-    Kind.COMPRESSED -> "${c.summary}.\n\nThe PC cannot read a compressed file as a drive. Unpack it to an .img or .iso " +
-        "first (for example with a file manager on the phone, or on the PC), then host that file."
+    Kind.COMPRESSED -> "${c.summary}.\n\nThe PC cannot read a compressed file as a drive, and PhoneDrive cannot unpack " +
+        "7-Zip files (the format cannot be read from start to end in one go). Unpack it to an .img or .iso on the PC or " +
+        "with a file manager on the phone, then host that file."
     Kind.CHECKSUMS -> "This is a checksum list, not an image. Long-press an image and choose \"Verify against " +
         "checksum list\" to compare the image with it."
     else -> "${c.summary}.\n\nThis kind of file is not a disk image the PC can use over USB."
