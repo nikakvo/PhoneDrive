@@ -132,6 +132,23 @@ private val sections = listOf(
             "Live USB Device\" in Windows. To fit, PhoneDrive drops separators and version numbers and shortens long " +
             "words, keeping the words that tell your images apart."),
     )),
+    Section("Two drives at once", listOf(
+        Block.P("Settings - Two drives at once adds Mass Storage 2, so the PC sees two drives together - for example a " +
+            "Windows ISO as CD-ROM on Mass Storage 1 and a writable drive with SSD or RAID drivers on Mass Storage 2 " +
+            "for \"Load driver\" in Windows setup. Off by default."),
+        Block.Rows(listOf(
+            "Choosing the drive" to "With the option on, the host menu shows Mass Storage 1 and Mass Storage 2 above the " +
+                "modes. Each drive has its own mode (Read-only, Writable or CD-ROM) and name on the PC.",
+            "When it is added" to "The kernel can add a drive only while the phone is not in mass storage mode, so " +
+                "Mass Storage 2 appears the next time you host with nothing hosted. Until it gets an image the PC shows " +
+                "it as an empty removable drive.",
+            "Eject" to "Ejecting one drive empties only that one; the other stays on the PC without reconnecting. " +
+                "Ejecting the last one puts the USB mode back. The notification and the tile eject both.",
+            "Hosting while the other drive is busy" to "The PC learns a drive's type (CD or disk) and name only when the " +
+                "phone connects, so hosting on one drive reconnects both for about half a second. Wait until a copy to " +
+                "the other drive has finished.",
+        )),
+    )),
     Section("Creating images", listOf(
         Block.P("Tap + to create a new image. The full size is reserved on the phone right away. Choose a file system " +
             "and a partition table - every pair works."),
@@ -207,6 +224,10 @@ private val sections = listOf(
             "Notification" to "Stays while an image is hosted and has an Eject button.",
             "Quick Settings tile" to "Add the PhoneDrive tile to see what is hosted and eject it with one tap.",
             "Keep awake" to "Keeps the CPU running while hosting (Settings). On by default.",
+            "USB speed" to "Settings - USB speed: the fastest speed the phone offers to the PC while hosting (Phone default, " +
+                "USB 3.2, USB 3.0 or USB 2.0). USB 2.0 can help when the link keeps dropping on a long or poor cable. Set " +
+                "when PhoneDrive switches to mass storage; the phone's own setting comes back when the last drive is " +
+                "ejected. Greyed out when the kernel has no max_speed setting.",
             "Fast writes" to "Settings - Fast writes (Writable USB). Off by default. The PC asks for some writes to be saved " +
                 "at once (\"write through\", Windows does it for every USB stick); with this on, the phone keeps them " +
                 "in memory and saves them a few seconds later, so copying to a Writable image is faster. Eject in " +
@@ -240,8 +261,10 @@ private val sections = listOf(
                 "Linux. Erase and use the full size (an image with one partition, or a file system without a partition " +
                 "table): every file in the image is deleted and it gets a new, empty exFAT, FAT32 or blank partition " +
                 "over the whole new size, keeping the drive label.",
-            "Add to home screen" to "A home screen icon that hosts the image in the mode you choose with one tap. If " +
-                "the image is renamed or deleted, the icon is greyed out.",
+            "Add to home screen" to "A home screen icon that hosts the image in the mode you choose with one tap. " +
+                "Renaming the image in PhoneDrive keeps the icon working; after a delete, tapping it says the image is " +
+                "gone. HyperOS asks first and says no by itself after a few seconds: if no icon appears, allow " +
+                "PhoneDrive to add home screen shortcuts in its app settings.",
             "Delete" to "Deletes the file from the phone.",
         )),
         Block.P("Rename, resize and delete are locked while the image is hosted."),
@@ -263,10 +286,25 @@ private val sections = listOf(
                 "Writable image gets faster with Settings - Fast writes.",
         )),
     )),
+    Section("Extras and what they need", listOf(
+        Block.P("Read-only, Writable and CD-ROM work on any kernel with USB mass storage in configfs. Some extras need " +
+            "more; PhoneDrive checks at start and greys out what the kernel lacks:"),
+        Block.Rows(listOf(
+            "Fast writes" to "lun.N/nofua - in every current kernel.",
+            "Two drives at once" to "More than one LUN in mass_storage - standard in every kernel.",
+            "USB speed" to "The gadget's max_speed setting - in every current kernel (configfs).",
+            "Eject while the PC locks the drive" to "forced_eject (Linux 6.0 and newer, or backported). Without it " +
+                "PhoneDrive reconnects the drive for a moment instead.",
+            "CD-ROM images bigger than 2.3 GB" to "A kernel patch that is not in standard Linux. Without it, host big ISOs " +
+                "as Read-only USB.",
+        )),
+    )),
     Section("Manual commands", listOf(
         Block.P("For checking from a terminal (Termux or adb shell). Paths are for most Qualcomm phones."),
         Block.Cmd("Show the hosted image", "su -c '/system/bin/cat /config/usb_gadget/g1/functions/mass_storage.0/lun.0/file'"),
         Block.Cmd("Show the drive name the PC sees", "su -c '/system/bin/cat /config/usb_gadget/g1/functions/mass_storage.0/lun.0/inquiry_string'"),
+        Block.Cmd("Show the image on Mass Storage 2", "su -c '/system/bin/cat /config/usb_gadget/g1/functions/mass_storage.0/lun.1/file'"),
+        Block.Cmd("Show the USB speed the phone offers", "su -c '/system/bin/cat /config/usb_gadget/g1/max_speed'"),
         Block.Cmd("Is Fast writes on? (1 = on)", "su -c '/system/bin/cat /config/usb_gadget/g1/functions/mass_storage.0/lun.0/nofua'"),
         Block.Cmd("Does the kernel have forced_eject?", "su -c '/system/bin/ls -l /config/usb_gadget/g1/functions/mass_storage.0/lun.0/forced_eject'"),
         Block.Cmd("Show the USB link speed", "su -c '/system/bin/cat /sys/class/udc/$(/system/bin/cat /config/usb_gadget/g1/UDC)/current_speed'"),

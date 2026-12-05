@@ -175,11 +175,10 @@ object Images {
         val img = q(rootPath)
         val mb = 1024L * 1024
         val clear = minOf(32L, bytes / mb)
-        val r = RootShell.runLong(
-            "fallocate -l $bytes $img 2>/dev/null || { echo 'Not enough space to grow the image.'; exit 5; }; " +
-                "dd if=/dev/zero of=$img bs=$mb count=$clear conv=notrunc 2>/dev/null || { echo 'Could not clear the old file system.'; exit 6; }; exit 0",
-            JOB,
-        )
+        // A script, so it goes through sh -c: runLong execs its command, and a bare "a || b; c" would run only a.
+        val script = "fallocate -l $bytes $img 2>/dev/null || { echo 'Not enough space to grow the image.'; exit 5; }; " +
+            "dd if=/dev/zero of=$img bs=$mb count=$clear conv=notrunc 2>/dev/null || { echo 'Could not clear the old file system.'; exit 6; }; exit 0"
+        val r = RootShell.runLong("sh -c " + q(script), JOB)
         if (!r.ok) return Result.failure(Exception(r.errorText.ifEmpty { "Growing the image failed (code ${r.code})." }))
         return fill(rootPath, bytes, fs, table, lab, workDir, onStep).recoverCatching {
             throw Exception("${it.message} The old files are already gone: try again or delete the image.")

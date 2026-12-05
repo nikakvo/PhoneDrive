@@ -27,15 +27,18 @@ object Shortcuts {
 
     private fun id(rootPath: String, mode: HostMode) = "host|${mode.name}|$rootPath"
 
+    private fun hostIntent(context: Context, path: String, mode: HostMode, token: String): Intent =
+        Intent(ACTION_HOST).setClass(context, MainActivity::class.java)
+            .putExtra(EXTRA_PATH, path)
+            .putExtra(EXTRA_MODE, mode.name)
+            .putExtra(EXTRA_TOKEN, token)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+
     /** Asks the launcher to pin the shortcut. False when the launcher does not support pinned shortcuts. */
     fun pin(context: Context, img: ImageFile, mode: HostMode, token: String): Boolean {
         val m = manager(context) ?: return false
         if (!m.isRequestPinShortcutSupported) return false
-        val intent = Intent(ACTION_HOST).setClass(context, MainActivity::class.java)
-            .putExtra(EXTRA_PATH, img.rootPath)
-            .putExtra(EXTRA_MODE, mode.name)
-            .putExtra(EXTRA_TOKEN, token)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val intent = hostIntent(context, img.rootPath, mode, token)
         val name = img.name.substringBeforeLast('.').ifEmpty { img.name }
         val info = ShortcutInfo.Builder(context, id(img.rootPath, mode))
             .setShortLabel(name.take(25))
@@ -46,12 +49,26 @@ object Shortcuts {
         return runCatching { m.requestPinShortcut(info, null) }.getOrDefault(false)
     }
 
-    /** Greys out the pinned shortcuts of an image that was renamed or deleted (tapping them shows [why]). */
-    fun disableFor(context: Context, rootPath: String, why: String) {
+    /**
+     * A renamed image: its pinned shortcuts are pointed at the new name, so they keep working. A deleted image
+     * keeps its shortcuts (some launchers, e.g. HyperOS, show no reason for a disabled one); tapping it then
+     * tells that the image is gone.
+     */
+    fun renamed(context: Context, from: String, to: String) {
         val m = manager(context) ?: return
         runCatching {
-            val ids = m.pinnedShortcuts.map { it.id }.filter { it.endsWith("|$rootPath") && it.startsWith("host|") }
-            if (ids.isNotEmpty()) m.disableShortcuts(ids, why)
+            val updated = m.pinnedShortcuts.filter { it.id.startsWith("host|") && it.intent?.getStringExtra(EXTRA_PATH) == from }.mapNotNull { old ->
+                val mode = HostMode.entries.firstOrNull { it.name == old.id.split('|').getOrNull(1) } ?: return@mapNotNull null
+                val token = old.intent?.getStringExtra(EXTRA_TOKEN) ?: return@mapNotNull null
+                // The id holds the path, and an id cannot change: same id, new path in the intent and labels.
+                val name = to.substringAfterLast('/').let { n -> n.substringBeforeLast('.').ifEmpty { n } }
+                ShortcutInfo.Builder(context, old.id)
+                    .setShortLabel(name.take(25))
+                    .setLongLabel("Host $name (${mode.short})".take(80))
+                    .setIntent(hostIntent(context, to, mode, token))
+                    .build()
+            }
+            if (updated.isNotEmpty()) m.updateShortcuts(updated)
         }
     }
 

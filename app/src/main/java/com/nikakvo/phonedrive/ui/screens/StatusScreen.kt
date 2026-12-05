@@ -43,6 +43,7 @@ import com.nikakvo.phonedrive.ui.theme.Ok
 import com.nikakvo.phonedrive.ui.theme.Warn
 import com.nikakvo.phonedrive.ui.theme.modeColor
 import com.nikakvo.phonedrive.usb.HostMode
+import com.nikakvo.phonedrive.usb.Lun
 import com.nikakvo.phonedrive.usb.Link
 import com.nikakvo.phonedrive.usb.UsbState
 
@@ -72,22 +73,25 @@ fun StatusScreen(vm: MainViewModel, onBack: () -> Unit) {
                     Icon(Icons.Filled.Laptop, "PC", Modifier.size(48.dp), tint = if (s?.link == Link.CONNECTED) Ok else Color.White)
                 }
 
+                // One card per drive: Mass Storage 1, and Mass Storage 2 when it exists.
+                val luns = s?.luns?.ifEmpty { null } ?: listOf(Lun(0))
+                luns.forEach { lun ->
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Mass Storage 1", style = MaterialTheme.typography.titleMedium)
+                        Text(lun.label, style = MaterialTheme.typography.titleMedium)
                         if (s == null) {
                             Text("Reading USB state...")
-                        } else if (!s.loaded) {
+                        } else if (!lun.loaded) {
                             Text("No image", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         } else {
-                            val size = images.firstOrNull { it.rootPath == s.file }?.size
-                            InfoLine("Image", Paths.name(s.file))
-                            InfoLine("Path", Paths.toUser(s.file))
+                            val size = images.firstOrNull { it.rootPath == lun.file }?.size
+                            InfoLine("Image", Paths.name(lun.file))
+                            InfoLine("Path", Paths.toUser(lun.file))
                             if (size != null) InfoLine("Size", com.nikakvo.phonedrive.ui.formatSize(size))
-                            InfoLine("Mode", s.mode?.label.orEmpty(), s.mode?.let { modeColor(it) } ?: MaterialTheme.colorScheme.onSurface)
-                            if (s.mode == HostMode.WRITABLE) InfoLine(
+                            InfoLine("Mode", lun.mode?.label.orEmpty(), lun.mode?.let { modeColor(it) } ?: MaterialTheme.colorScheme.onSurface)
+                            if (lun.mode == HostMode.WRITABLE) InfoLine(
                                 "Writes",
-                                if (s.nofua) "Fast - eject before you unplug" else "Safe - every forced write is saved at once",
+                                if (lun.nofua) "Fast - eject before you unplug" else "Safe - every forced write is saved at once",
                             )
                             InfoLine(
                                 "Visible to the PC",
@@ -97,8 +101,8 @@ fun StatusScreen(vm: MainViewModel, onBack: () -> Unit) {
                         }
                         Spacer(Modifier.height(4.dp))
                         Button(
-                            onClick = vm::eject,
-                            enabled = s?.loaded == true,
+                            onClick = { vm.eject(lun.index) },
+                            enabled = lun.loaded,
                             colors = ButtonDefaults.buttonColors(containerColor = Coral, contentColor = Color.White),
                         ) {
                             Icon(Icons.Filled.Eject, null)
@@ -106,6 +110,7 @@ fun StatusScreen(vm: MainViewModel, onBack: () -> Unit) {
                             Text("EJECT")
                         }
                     }
+                }
                 }
 
                 if (s != null) Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {

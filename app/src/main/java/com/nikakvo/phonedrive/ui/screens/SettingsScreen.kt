@@ -23,6 +23,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -49,6 +50,8 @@ import com.nikakvo.phonedrive.ui.theme.Divider
 fun SettingsScreen(vm: MainViewModel, go: (Screen) -> Unit, onBack: () -> Unit) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val hasNofua by vm.hasNofua.collectAsStateWithLifecycle()
+    val hasMaxSpeed by vm.hasMaxSpeed.collectAsStateWithLifecycle()
+    var pickingSpeed by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
 
     Scaffold(topBar = { PdTopBar("Settings", onBack = onBack) }) { pad ->
@@ -73,6 +76,19 @@ fun SettingsScreen(vm: MainViewModel, go: (Screen) -> Unit, onBack: () -> Unit) 
                 vm::setFastWrites,
                 enabled = hasNofua,
             )
+            SwitchRow(
+                "Two drives at once",
+                "Adds Mass Storage 2, so two images are on the PC together (for example Windows setup and a driver " +
+                    "drive). The host menu then lets you choose the drive. Takes effect the next time nothing is hosted.",
+                settings.twoDrives,
+                vm::setTwoDrives,
+            )
+            SettingRow(
+                "USB speed",
+                if (hasMaxSpeed) speedName(settings.usbSpeed) + ". Applies the next time nothing is hosted."
+                else "Not available: this kernel has no USB speed setting.",
+                enabled = hasMaxSpeed,
+            ) { pickingSpeed = true }
             HorizontalDivider(color = Divider)
 
             SectionHeader("Information")
@@ -80,6 +96,29 @@ fun SettingsScreen(vm: MainViewModel, go: (Screen) -> Unit, onBack: () -> Unit) 
             SettingRow("About PhoneDrive", "Version, license, privacy") { go(Screen.ABOUT) }
         }
     }
+
+    if (pickingSpeed) AlertDialog(
+        onDismissRequest = { pickingSpeed = false },
+        title = { Text("USB speed") },
+        text = {
+            Column {
+                Text("The fastest speed the phone offers to the PC while hosting. USB 2.0 can help when the link keeps " +
+                    "dropping on a long or poor cable; it is slower. When the drive is ejected, the phone's own setting " +
+                    "comes back.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
+                speedChoices.forEach { v ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { vm.setUsbSpeed(v); pickingSpeed = false }.padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = settings.usbSpeed == v, onClick = { vm.setUsbSpeed(v); pickingSpeed = false })
+                        Text(speedName(v))
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { pickingSpeed = false }) { Text("CLOSE") } },
+    )
 
     if (picking) FolderPicker(
         vm = vm,
@@ -90,11 +129,23 @@ fun SettingsScreen(vm: MainViewModel, go: (Screen) -> Unit, onBack: () -> Unit) 
 }
 
 @Composable
-fun SettingRow(title: String, summary: String, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp)) {
-        Text(title, style = MaterialTheme.typography.bodyLarge)
-        Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+fun SettingRow(title: String, summary: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val alpha = if (enabled) 1f else 0.5f
+    Column(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp)) {
+        Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha))
+        Text(summary, style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha))
     }
+}
+
+/** The USB speed choices: "" = leave the phone's own setting. */
+private val speedChoices = listOf("", "super-speed-plus", "super-speed", "high-speed")
+
+private fun speedName(v: String) = when (v) {
+    "super-speed-plus" -> "USB 3.2 (10 Gbit/s)"
+    "super-speed" -> "USB 3.0 (5 Gbit/s)"
+    "high-speed" -> "USB 2.0 (480 Mbit/s)"
+    else -> "Phone default"
 }
 
 @Composable

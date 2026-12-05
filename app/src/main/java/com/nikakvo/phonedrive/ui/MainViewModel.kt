@@ -74,6 +74,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _hasNofua = MutableStateFlow(true)
     val hasNofua = _hasNofua.asStateFlow()
 
+    private val _hasMaxSpeed = MutableStateFlow(true)
+    val hasMaxSpeed = _hasMaxSpeed.asStateFlow()
+
     /** Detected content per image (key: root path). Cached by path + size + mtime. */
     private val _contents = MutableStateFlow<Map<String, Content>>(emptyMap())
     val contents = _contents.asStateFlow()
@@ -114,6 +117,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (paths == null) { _startup.value = Startup.NO_GADGET; return@launch }
             _hasCdrom.value = paths.hasCdrom
             _hasNofua.value = paths.hasNofua
+            _hasMaxSpeed.value = paths.hasMaxSpeed
             kernelFlow.value = Gadget.kernel()
             _startup.value = Startup.READY
             runShortcut()
@@ -206,17 +210,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun host(img: ImageFile, mode: HostMode) {
+    fun host(img: ImageFile, mode: HostMode, lun: Int = 0) {
         viewModelScope.launch {
-            HostController.host(getApplication(), img.rootPath, mode)
-                .onSuccess { warn -> say(warn ?: "Hosting ${img.name} (${mode.short})") }
+            HostController.host(getApplication(), img.rootPath, mode, lun)
+                .onSuccess { warn -> say(warn ?: "Hosting ${img.name} (${mode.short}" + (if (lun > 0) ", Mass Storage ${lun + 1})" else ")")) }
                 .onFailure { say(it.message) }
         }
     }
 
-    fun eject() {
+    /** Ejects drive [lun], or every drive when null. */
+    fun eject(lun: Int? = null) {
         viewModelScope.launch {
-            HostController.eject()
+            HostController.eject(lun)
                 .onSuccess { say("Ejected") }
                 .onFailure { say(it.message) }
         }
@@ -310,7 +315,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             Images.rename(img.rootPath, newName)
                 .onSuccess {
                     prefs.renameCreated(img.rootPath, it)
-                    Shortcuts.disableFor(getApplication(), img.rootPath, "${img.name} was renamed")
+                    Shortcuts.renamed(getApplication(), img.rootPath, it)
                     say("Renamed to $newName")
                 }
                 .onFailure { say(it.message) }
@@ -323,7 +328,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             Images.delete(img.rootPath)
                 .onSuccess {
                     prefs.removeCreated(img.rootPath)
-                    Shortcuts.disableFor(getApplication(), img.rootPath, "${img.name} was deleted")
                     say("Deleted ${img.name}")
                 }
                 .onFailure { say(it.message) }
@@ -367,10 +371,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .onSuccess {
                     _busy.value = Busy(title, false, progress = 1f, step = "Done - ${plan.outName} is ready")
                     delay(500)
-                    if (deleteAfter) {
-                        Images.delete(img.rootPath)
-                        Shortcuts.disableFor(getApplication(), img.rootPath, "${img.name} was deleted")
-                    }
+                    if (deleteAfter) Images.delete(img.rootPath)
                     say("Unpacked to ${plan.outName}" + if (deleteAfter) ", ${img.name} deleted" else "")
                 }
                 .onFailure { say(it.message) }
@@ -390,6 +391,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setKeepAwake(v: Boolean) { viewModelScope.launch { prefs.setKeepAwake(v) } }
     fun setFastWrites(v: Boolean) { viewModelScope.launch { prefs.setFastWrites(v) } }
     fun setSortBy(v: SortBy) { viewModelScope.launch { prefs.setSortBy(v) } }
+    fun setTwoDrives(v: Boolean) { viewModelScope.launch { prefs.setTwoDrives(v) } }
+    fun setUsbSpeed(v: String) { viewModelScope.launch { prefs.setUsbSpeed(v) } }
 
     fun shortcutsSupported() = Shortcuts.supported(getApplication())
 
@@ -398,6 +401,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             if (!Shortcuts.pin(getApplication(), img, mode, prefs.shortcutToken()))
                 say("This home screen app does not support shortcuts.")
+            // The launcher may still refuse it silently (HyperOS asks first and says no after a few seconds).
+            else say("If no icon appears, allow PhoneDrive to add home screen shortcuts in its app settings.")
         }
     }
 
@@ -423,7 +428,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 say("$name was not found. It was renamed, moved or deleted: remove this shortcut.")
                 return@launch
             }
-            if (usb.value?.file == path && usb.value?.mode == mode) { say("$name is already hosted (${mode.short})"); return@launch }
+            if (usb.value?.lunOf(path)?.mode == mode) { say("$name is already hosted (${mode.short})"); return@launch }
             HostController.host(getApplication(), path, mode)
                 .onSuccess { warn -> say(warn ?: "Hosting $name (${mode.short})") }
                 .onFailure { say(it.message) }

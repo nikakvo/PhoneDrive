@@ -128,8 +128,8 @@ import com.nikakvo.phonedrive.usb.UsbState
 
 private sealed interface Dlg {
     data class Host(val img: ImageFile) : Dlg
-    data class ConfirmWritable(val img: ImageFile) : Dlg
-    data class Eject(val img: ImageFile) : Dlg
+    data class ConfirmWritable(val img: ImageFile, val lun: Int) : Dlg
+    data class Eject(val img: ImageFile, val lun: Int) : Dlg
     data class Menu(val img: ImageFile) : Dlg
     data class Rename(val img: ImageFile) : Dlg
     data class Resize(val img: ImageFile) : Dlg
@@ -232,7 +232,8 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
                 ) { vm.setFilter(FamilyFilter.ALL) }
                 else -> LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
                     items(shown, key = { it.rootPath }) { img ->
-                        val hostedMode = usb?.takeIf { it.file == img.rootPath }?.mode
+                        val hostedLun = usb?.lunOf(img.rootPath)
+                        val hostedMode = hostedLun?.mode
                         val content = contents[img.rootPath]
                         val packed = content?.packed
                         ImageRow(
@@ -240,9 +241,11 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
                             content = content,
                             summary = content?.let { rowSummary(img, it, cdCapped) },
                             hostedMode = hostedMode,
+                            // With two drives the chip also says which one.
+                            driveNo = if (usb?.hasSecond == true) hostedLun?.let { it.index + 1 } else null,
                             onClick = {
                                 dlg = when {
-                                    hostedMode != null -> Dlg.Eject(img)
+                                    hostedLun != null -> Dlg.Eject(img, hostedLun.index)
                                     packed != null -> Dlg.Unpack(img, packed)
                                     content != null && !content.hostable -> Dlg.Info(img.name, notHostableText(content))
                                     else -> Dlg.Host(img)
@@ -264,7 +267,6 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
         onPick = { vm.setImageDir(it); picking = false },
     )
 
-    val hostedFile = usb?.file.orEmpty()
     when (val d = dlg) {
         null -> {}
         is Dlg.Host -> HostSheet(
@@ -272,11 +274,13 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
             content = contents[d.img.rootPath],
             cdCapped = cdCapped,
             cdromAvailable = hasCdrom,
+            usb = usb,
+            twoDrives = settings.twoDrives,
             onDismiss = { dlg = null },
-            onPick = { mode ->
+            onPick = { mode, lun ->
                 // Writing changes the file. Warn unless PhoneDrive created this image for exactly that.
-                dlg = if (mode == HostMode.WRITABLE && d.img.rootPath !in created) Dlg.ConfirmWritable(d.img)
-                else { vm.host(d.img, mode); null }
+                dlg = if (mode == HostMode.WRITABLE && d.img.rootPath !in created) Dlg.ConfirmWritable(d.img, lun)
+                else { vm.host(d.img, mode, lun); null }
             },
         )
         is Dlg.ConfirmWritable -> AlertDialog(
@@ -292,18 +296,22 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
                         "\n\nUse Read-only USB" + (if (iso) " or CD-ROM" else "") + " to keep the image unchanged."
                 )
             },
-            confirmButton = { TextButton(onClick = { vm.host(d.img, HostMode.WRITABLE); dlg = null }) { Text("HOST WRITABLE") } },
-            dismissButton = { TextButton(onClick = { vm.host(d.img, HostMode.READ_ONLY); dlg = null }) { Text("READ-ONLY") } },
+            confirmButton = { TextButton(onClick = { vm.host(d.img, HostMode.WRITABLE, d.lun); dlg = null }) { Text("HOST WRITABLE") } },
+            dismissButton = { TextButton(onClick = { vm.host(d.img, HostMode.READ_ONLY, d.lun); dlg = null }) { Text("READ-ONLY") } },
         )
         is Dlg.Eject -> AlertDialog(
             onDismissRequest = { dlg = null },
             title = { Text("Eject ${d.img.name}?") },
-            text = { Text("Eject the drive on the PC first if files are still being copied to it.") },
-            confirmButton = { TextButton(onClick = { vm.eject(); dlg = null }) { Text("EJECT") } },
+            text = {
+                val other = usb?.drives?.any { it.index != d.lun } == true
+                Text("Eject the drive on the PC first if files are still being copied to it." +
+                    if (other) "\n\nThe other drive stays connected." else "")
+            },
+            confirmButton = { TextButton(onClick = { vm.eject(d.lun); dlg = null }) { Text("EJECT") } },
             dismissButton = { TextButton(onClick = { dlg = null }) { Text("CANCEL") } },
         )
         is Dlg.Menu -> {
-            val hosted = d.img.rootPath == hostedFile
+            val hosted = usb?.lunOf(d.img.rootPath) != null
             AlertDialog(
                 onDismissRequest = { dlg = null },
                 title = { Text(d.img.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
@@ -385,8 +393,9 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
                             Spacer(Modifier.height(8.dp))
                             ChoiceRow(!erase, "Keep the files", keepText) { erase = false }
                             ChoiceRow(erase, "Erase and use the full size",
-                                "A new, empty ${if (table == FsLayout.Table.NONE) "file system" else table.label + " partition"} " +
-                                    "over the whole new size. All files in the image are deleted.") { erase = true }
+                                "Starts again from nothing: " + (if (table == FsLayout.Table.NONE) "a new file system"
+                                else "a new ${table.label} partition table and partition") +
+                                    " over the whole new size. All files in the image are deleted.") { erase = true }
                             if (erase) {
                                 Spacer(Modifier.height(4.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -619,14 +628,13 @@ private fun MenuItem(text: String, enabled: Boolean = true, onClick: () -> Unit)
 fun StatusRow(usb: UsbState?, onClick: () -> Unit) {
     // Banner colour only from real state: green = the PC really has the drive, amber = loaded but not
     // (yet) visible to the PC, grey = nothing hosted.
-    val mode = usb?.mode
     val (text, color) = when {
         usb == null -> "Reading USB state..." to MaterialTheme.colorScheme.onSurfaceVariant
         !usb.loaded -> "Not hosting any images" to MaterialTheme.colorScheme.onSurfaceVariant
-        !usb.linked -> "Loaded ${Paths.name(usb.file)} - not visible to the PC" to Warn
-        usb.exposed && usb.link == Link.CONNECTED -> "Hosting ${Paths.name(usb.file)} (${mode?.short})" to Ok
+        !usb.linked -> "Loaded ${usb.names} - not visible to the PC" to Warn
+        usb.exposed && usb.link == Link.CONNECTED -> "Hosting ${usb.namesWithModes}" to Ok
         // Reason first, so it stays readable when a long image name is cut.
-        else -> "${linkReason(usb.link).replaceFirstChar { it.uppercase() }} - ${Paths.name(usb.file)}" to Warn
+        else -> "${linkReason(usb.link).replaceFirstChar { it.uppercase() }} - ${usb.names}" to Warn
     }
     val bg = when (color) {
         Ok -> Ok.copy(alpha = 0.16f)
@@ -669,6 +677,7 @@ private fun ImageRow(
     content: Content?,
     summary: String?,
     hostedMode: HostMode?,
+    driveNo: Int? = null,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
@@ -716,7 +725,7 @@ private fun ImageRow(
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(formatSize(img.size), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (hostedMode != null && mc != null) ModeChip(hostedMode, mc)
+                if (hostedMode != null && mc != null) ModeChip(hostedMode, mc, driveNo)
             }
         }
     }
@@ -745,14 +754,14 @@ private fun FilterRow(
 }
 
 @Composable
-private fun ModeChip(mode: HostMode, color: Color) {
+private fun ModeChip(mode: HostMode, color: Color, driveNo: Int? = null) {
     Row(
         Modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.22f)).padding(horizontal = 8.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(modeIcon(mode), null, tint = color, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(4.dp))
-        Text(mode.short, color = color, style = MaterialTheme.typography.labelSmall)
+        Text(mode.short + (driveNo?.let { " ($it)" } ?: ""), color = color, style = MaterialTheme.typography.labelSmall)
     }
 }
 
@@ -780,10 +789,17 @@ private fun HostSheet(
     content: Content?,
     cdCapped: Boolean?,
     cdromAvailable: Boolean,
+    usb: UsbState?,
+    twoDrives: Boolean,
     onDismiss: () -> Unit,
-    onPick: (HostMode) -> Unit,
+    onPick: (HostMode, Int) -> Unit,
 ) {
     val cdNote = cdromNote(img, content, cdCapped)
+    // Mass Storage 2 can be chosen when it exists, or when PhoneDrive will add it now (nothing hosted yet).
+    val showDrives = twoDrives || usb?.hasSecond == true
+    val secondReady = usb?.hasSecond == true || usb?.loaded != true
+    val firstFree = usb?.luns?.firstOrNull { it.index == 0 }?.loaded != true
+    var lun by remember { mutableStateOf(if (!firstFree && showDrives && secondReady) 1 else 0) }
     // Compact: one line per mode (like DriveDroid's host menu), image name and detected content on top.
     ModalBottomSheet(onDismissRequest = onDismiss, dragHandle = null) {
         Column(Modifier.padding(top = 16.dp, bottom = 8.dp)) {
@@ -793,14 +809,32 @@ private fun HostSheet(
             Text(img.name + (content?.let { " - ${rowSummary(img, it, cdCapped)}" } ?: ""), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 24.dp).padding(top = 2.dp, bottom = 6.dp))
+            if (showDrives) {
+                Row(Modifier.padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0, 1).forEach { i ->
+                        val held = usb?.luns?.firstOrNull { it.index == i }?.file?.substringAfterLast('/')
+                        FilterChip(
+                            selected = lun == i,
+                            enabled = i == 0 || secondReady,
+                            onClick = { lun = i },
+                            label = { Text("Mass Storage ${i + 1}" + (if (!held.isNullOrEmpty()) " - swap" else "")) },
+                        )
+                    }
+                }
+                if (!secondReady) Text(
+                    "Mass Storage 2 is added the next time PhoneDrive switches to mass storage: eject every drive first.",
+                    style = MaterialTheme.typography.bodySmall, color = TextSecondary,
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                )
+            }
             // A plain ISO (no partition table) only works as CD-ROM, so CD-ROM goes first for it.
             val order = if (content?.kind == Kind.ISO && cdNote == null) listOf(HostMode.CDROM, HostMode.READ_ONLY, HostMode.WRITABLE)
             else listOf(HostMode.READ_ONLY, HostMode.WRITABLE, HostMode.CDROM)
             order.forEach { m ->
                 when {
                     m == HostMode.CDROM && !cdromAvailable -> {}
-                    m == HostMode.CDROM && cdNote != null -> SheetOption(m, cdNote) { onPick(it) }
-                    else -> SheetOption(m, null) { onPick(it) }
+                    m == HostMode.CDROM && cdNote != null -> SheetOption(m, cdNote, drive = lun) { onPick(it, lun) }
+                    else -> SheetOption(m, null, drive = lun) { onPick(it, lun) }
                 }
             }
         }
@@ -808,7 +842,7 @@ private fun HostSheet(
 }
 
 @Composable
-private fun SheetOption(mode: HostMode, note: String?, padded: Boolean = true, onPick: (HostMode) -> Unit) {
+private fun SheetOption(mode: HostMode, note: String?, padded: Boolean = true, drive: Int = 0, onPick: (HostMode) -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable { onPick(mode) }.padding(horizontal = if (padded) 24.dp else 0.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -816,7 +850,7 @@ private fun SheetOption(mode: HostMode, note: String?, padded: Boolean = true, o
         Icon(modeIcon(mode), null, tint = if (note == null) modeColor(mode) else TextSecondary)
         Spacer(Modifier.width(20.dp))
         Column {
-            Text("${mode.label} on Mass Storage 1",
+            Text("${mode.label} on Mass Storage ${drive + 1}",
                 color = if (note == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
             if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
         }

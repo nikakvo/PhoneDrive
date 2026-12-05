@@ -20,16 +20,37 @@ data class GadgetPaths(
     val hasForcedEject: Boolean,
     /** lun.N/nofua exists: the kernel can ignore the PC's "write through" (FUA) requests. */
     val hasNofua: Boolean = false,
-)
+    /** The gadget has a writable max_speed (the USB speed the phone offers to the PC). */
+    val hasMaxSpeed: Boolean = false,
+) {
+    fun lunPath(i: Int) = "$function/lun.$i"
+}
+
+/** One drive (LUN) of the mass storage function: Mass Storage [index] + 1 in the app. */
+data class Lun(
+    val index: Int,
+    val file: String = "",          // root path of the loaded image, "" = empty
+    val readOnly: Boolean = false,
+    val cdrom: Boolean = false,
+    /** nofua = 1: fast writes (the phone does not flush every forced write at once). */
+    val nofua: Boolean = false,
+) {
+    val loaded get() = file.isNotEmpty()
+    val mode: HostMode?
+        get() = when {
+            !loaded -> null
+            cdrom -> HostMode.CDROM
+            readOnly -> HostMode.READ_ONLY
+            else -> HostMode.WRITABLE
+        }
+    val label get() = "Mass Storage ${index + 1}"
+}
 
 /** Real USB state, read straight from configfs and sysfs. Nothing here is guessed. */
 data class UsbState(
     val supported: Boolean = false,
-    val file: String = "",          // root path of the loaded image, "" = none
-    val readOnly: Boolean = false,
-    val cdrom: Boolean = false,
-    /** lun.0/nofua = 1: fast writes (the phone does not flush every forced write at once). */
-    val nofua: Boolean = false,
+    /** lun.0, and lun.1 when the second drive exists. */
+    val luns: List<Lun> = emptyList(),
     val udc: String = "",           // USB controller the gadget is bound to, "" = unbound
     val udcState: String = "",      // "configured" = the PC has set the device up
     val speed: String = "",         // current_speed, e.g. high-speed / super-speed
@@ -44,14 +65,20 @@ data class UsbState(
     /** Set by [UsbMonitor] for a moment: keep showing this link through a short gap (see [LinkTracker]). */
     val hold: Link? = null,
 ) {
-    val loaded get() = file.isNotEmpty()
-    val mode: HostMode?
-        get() = when {
-            !loaded -> null
-            cdrom -> HostMode.CDROM
-            readOnly -> HostMode.READ_ONLY
-            else -> HostMode.WRITABLE
-        }
+    /** The drives that hold an image. */
+    val drives get() = luns.filter { it.loaded }
+    val loaded get() = drives.isNotEmpty()
+    /** The first loaded drive's image and mode (for the single-line banner, notification and tile). */
+    val file get() = drives.firstOrNull()?.file.orEmpty()
+    val mode: HostMode? get() = drives.firstOrNull()?.mode
+    /** The drive [rootFile] is loaded on, or null. */
+    fun lunOf(rootFile: String): Lun? = drives.firstOrNull { it.file == rootFile }
+    /** lun.1 exists (Two drives at once). */
+    val hasSecond get() = luns.any { it.index == 1 }
+    /** File name(s) of what is hosted: "a.iso", or "a.iso + b.img" with two drives. */
+    val names get() = drives.joinToString(" + ") { it.file.substringAfterLast('/') }
+    /** "a.iso (CD-ROM)", or "a.iso (CD-ROM) + b.img (Writable)". */
+    val namesWithModes get() = drives.joinToString(" + ") { "${it.file.substringAfterLast('/')} (${it.mode?.short})" }
     /** The image is loaded AND the phone is presenting the drive on the USB port. */
     val exposed get() = loaded && linked && udc.isNotEmpty()
     /**
@@ -93,7 +120,14 @@ enum class Link {
 }
 
 /** [cdCapped]: after a CD-ROM host of an image larger than [CD_CAP_BYTES]: true = the kernel cut it, false = full size. */
-data class HostOutcome(val prevUsbConfig: String?, val warning: String?, val cdCapped: Boolean? = null)
+data class HostOutcome(
+    val prevUsbConfig: String?, val warning: String?, val cdCapped: Boolean? = null,
+    /** max_speed before PhoneDrive changed it (only when it changed it), to put back on eject. */
+    val speed0: String? = null,
+)
+
+/** max_speed values the USB speed setting offers (kernel names), fastest first. */
+val SPEEDS = listOf("super-speed-plus", "super-speed", "high-speed")
 
 /** Mainline f_mass_storage shows at most 256*60*75-1 sectors (about 2.36 GB) of a CD-ROM image. */
 const val CD_CAP_BYTES = 1151999L * 2048
@@ -128,6 +162,7 @@ object Gadget {
             [ -e "${'$'}L/cdrom" ] && echo cdrom=1 || echo cdrom=0
             [ -e "${'$'}L/forced_eject" ] && echo forced=1 || echo forced=0
             [ -e "${'$'}L/nofua" ] && echo nofua=1 || echo nofua=0
+            [ -e "${'$'}{best%%\|*}/max_speed" ] && echo maxspeed=1 || echo maxspeed=0
             """.trimIndent()
         )
         if (!r.ok || r.out.isEmpty()) return null
@@ -140,6 +175,7 @@ object Gadget {
             hasCdrom = r.out.contains("cdrom=1"),
             hasForcedEject = r.out.contains("forced=1"),
             hasNofua = r.out.contains("nofua=1"),
+            hasMaxSpeed = r.out.contains("maxspeed=1"),
         ).also { cached = it }
     }
 
@@ -148,12 +184,17 @@ object Gadget {
         val fn = p.function.substringAfterLast('/')
         val r = RootShell.run(
             """
-            G=${q(p.gadget)}; L=${q(p.lun)}
+            G=${q(p.gadget)}; F=${q(p.function)}
             U=${'$'}(cat ${'$'}G/UDC 2>/dev/null)
-            echo "file=${'$'}(cat ${'$'}L/file 2>/dev/null)"
-            echo "ro=${'$'}(cat ${'$'}L/ro 2>/dev/null)"
-            echo "cdrom=${'$'}(cat ${'$'}L/cdrom 2>/dev/null)"
-            echo "nofua=${'$'}(cat ${'$'}L/nofua 2>/dev/null)"
+            for i in 0 1; do
+              L=${'$'}F/lun.${'$'}i
+              [ -d ${'$'}L ] || continue
+              echo "lun${'$'}i=1"
+              echo "file${'$'}i=${'$'}(cat ${'$'}L/file 2>/dev/null)"
+              echo "ro${'$'}i=${'$'}(cat ${'$'}L/ro 2>/dev/null)"
+              echo "cdrom${'$'}i=${'$'}(cat ${'$'}L/cdrom 2>/dev/null)"
+              echo "nofua${'$'}i=${'$'}(cat ${'$'}L/nofua 2>/dev/null)"
+            done
             echo "udc=${'$'}U"
             if [ -n "${'$'}U" ]; then
               echo "udcstate=${'$'}(cat /sys/class/udc/${'$'}U/state 2>/dev/null)"
@@ -178,10 +219,9 @@ object Gadget {
         }.toMap()
         return UsbState(
             supported = true,
-            file = kv["file"].orEmpty(),
-            readOnly = kv["ro"] == "1",
-            cdrom = kv["cdrom"] == "1",
-            nofua = kv["nofua"] == "1",
+            luns = (0..1).filter { kv["lun$it"] == "1" }.map {
+                Lun(it, kv["file$it"].orEmpty(), kv["ro$it"] == "1", kv["cdrom$it"] == "1", kv["nofua$it"] == "1")
+            },
             udc = kv["udc"].orEmpty(),
             udcState = kv["udcstate"].orEmpty(),
             speed = kv["speed"].orEmpty(),
@@ -198,8 +238,8 @@ object Gadget {
      * Otherwise the file is cleared normally, and if the PC holds the lock (the kernel answers EBUSY) the gadget is
      * detached from the USB controller for a moment (that resets the lock), the file cleared and attached again.
      */
-    private fun ejectLunScript(p: GadgetPaths) = """
-        L=${q(p.lun)}; G=${q(p.gadget)}
+    private fun ejectLunScript(p: GadgetPaths, lun: Int = 0) = """
+        L=${q(p.lunPath(lun))}; G=${q(p.gadget)}
         if [ -n "${'$'}(cat ${'$'}L/file)" ]; then
           # Fast writes on: switching nofua back to 0 makes the kernel flush the open image to storage first.
           [ "${'$'}(cat ${'$'}L/nofua 2>/dev/null)" = 1 ] && echo 0 > ${'$'}L/nofua 2>/dev/null
@@ -223,45 +263,75 @@ object Gadget {
     fun inquiryFor(rootFile: String): String = "PhoneDrv" + DriveName.of(rootFile).padEnd(16) + DriveName.revision(BuildConfig.VERSION_NAME)
 
     /**
-     * Hosts [rootFile] (a /data/media/... path) in [mode].
-     * If another image is hosted it is swapped out without leaving USB mass storage mode.
+     * Hosts [rootFile] (a /data/media/... path) in [mode] on drive [lun] (0 = Mass Storage 1, 1 = Mass Storage 2).
+     * An image already on that drive is swapped out without leaving USB mass storage mode.
      * [fastWrites] sets nofua=1 for a Writable image (kernels with lun.N/nofua); every other host sets it to 0.
+     * [twoDrives]: lun.1 is made when PhoneDrive switches to mass storage (the kernel allows it only while the
+     * function is not active); an unused one is removed then when the option is off.
+     * [speed]: max_speed to set when switching to mass storage ("" = leave it), one of [SPEEDS].
      */
-    suspend fun host(rootFile: String, mode: HostMode, fastWrites: Boolean = false): Result<HostOutcome> {
+    suspend fun host(
+        rootFile: String, mode: HostMode, fastWrites: Boolean = false, lun: Int = 0,
+        twoDrives: Boolean = false, speed: String = "",
+    ): Result<HostOutcome> {
         val p = paths() ?: return Result.failure(Exception("This kernel has no USB mass storage support."))
         if (mode == HostMode.CDROM && !p.hasCdrom)
             return Result.failure(Exception("This kernel has no CD-ROM emulation."))
         val ro = if (mode == HostMode.WRITABLE) 0 else 1
         val cd = if (mode == HostMode.CDROM) 1 else 0
         val nf = if (mode == HostMode.WRITABLE && fastWrites) 1 else 0
+        val sp = speed.takeIf { p.hasMaxSpeed && it in SPEEDS }.orEmpty()
+        val second = if (twoDrives || lun == 1) 1 else 0
         val r = RootShell.run(
             """
-            P=${q(rootFile)}
+            P=${q(rootFile)}; F=${q(p.function)}; G=${q(p.gadget)}
             [ -f "${'$'}P" ] || { echo "Image file not found."; exit 2; }
             if [ $cd = 1 ] && [ "${'$'}(stat -c %s "${'$'}P")" -lt $CD_MIN_BYTES ]; then
               echo "Too small for CD-ROM (the kernel needs at least 600 KB). Use Read-only USB."; exit 7
             fi
-            L=${q(p.lun)}
-            ${ejectLunScript(p)}
+            prev=${'$'}(getprop sys.usb.config)
+            case "${'$'}prev" in *mass_storage*) inms=1 ;; *) inms=0 ;; esac
+            if [ ${'$'}inms = 0 ]; then
+              # Not in mass storage mode yet: the function is not active, so lun.1 can be made or removed now.
+              if [ $second = 1 ]; then
+                [ -d ${'$'}F/lun.1 ] || mkdir ${'$'}F/lun.1 2>/dev/null || echo "nosecond"
+                if [ -d ${'$'}F/lun.1 ] && [ -z "${'$'}(cat ${'$'}F/lun.1/file 2>/dev/null)" ]; then
+                  [ -e ${'$'}F/lun.1/cdrom ] && echo 0 > ${'$'}F/lun.1/cdrom 2>/dev/null
+                  echo 0 > ${'$'}F/lun.1/ro 2>/dev/null
+                  echo 1 > ${'$'}F/lun.1/removable 2>/dev/null
+                fi
+              elif [ -d ${'$'}F/lun.1 ] && [ -z "${'$'}(cat ${'$'}F/lun.1/file 2>/dev/null)" ]; then
+                rmdir ${'$'}F/lun.1 2>/dev/null
+              fi
+            fi
+            [ $lun = 0 ] || [ -d ${'$'}F/lun.$lun ] || { echo "Mass Storage ${lun + 1} is not there yet. Eject every drive and host again: PhoneDrive adds it when it switches to mass storage."; exit 8; }
+            ${ejectLunScript(p, lun)}
             [ -e ${'$'}L/inquiry_string ] && echo ${q(inquiryFor(rootFile))} > ${'$'}L/inquiry_string 2>/dev/null
             if [ -e ${'$'}L/cdrom ]; then echo $cd > ${'$'}L/cdrom || { echo "Could not set the CD-ROM flag."; exit 4; }; fi
             echo $ro > ${'$'}L/ro || { echo "Could not set the read-only flag."; exit 5; }
             [ -e ${'$'}L/nofua ] && echo $nf > ${'$'}L/nofua 2>/dev/null
             echo "${'$'}P" > ${'$'}L/file || { echo "The kernel refused to open the image."; exit 6; }
-            prev=${'$'}(getprop sys.usb.config)
             echo "prev=${'$'}prev"
-            # Already in mass storage mode (a swap, or an empty drive after a refused host): the PC reads the
-            # device type (CD or disk) and the drive name only when the device connects, so it would keep the
-            # old ones. Re-attach the gadget to the controller once (about 0.5 s) so the PC sees the new image.
-            case "${'$'}prev" in *mass_storage*)
+            if [ ${'$'}inms = 1 ]; then
+              # Already in mass storage mode (a swap, a second drive, or an empty drive after a refused host): the
+              # PC reads the device type (CD or disk) and the drive name only when the device connects, so it would
+              # keep the old ones. Re-attach the gadget to the controller once (about 0.5 s) so the PC sees them.
               U=${'$'}(cat ${'$'}G/UDC 2>/dev/null)
               if [ -n "${'$'}U" ]; then echo > ${'$'}G/UDC; sleep 0.5; echo "${'$'}U" > ${'$'}G/UDC; echo reattached; fi
-              ;;
-            esac
+            elif [ -n "$sp" ] && [ "${'$'}(cat ${'$'}G/max_speed 2>/dev/null)" != "$sp" ]; then
+              # max_speed can only be written while the gadget is detached; the vendor USB service attaches it
+              # again when the mode is switched right after this.
+              echo "speed0=${'$'}(cat ${'$'}G/max_speed)"
+              echo > ${'$'}G/UDC 2>/dev/null
+              echo $sp > ${'$'}G/max_speed 2>/dev/null || echo "nospeed"
+            fi
+            exit 0
             """.trimIndent()
         )
         if (!r.ok) return Result.failure(Exception(r.errorText.ifEmpty { "Hosting failed (code ${r.code})." }))
         val prev = r.out.firstOrNull { it.startsWith("prev=") }?.removePrefix("prev=")?.trim().orEmpty()
+        val speed0 = r.out.firstOrNull { it.startsWith("speed0=") }?.removePrefix("speed0=")?.trim()
+            ?.takeIf { "nospeed" !in r.out }
         val alreadyMassStorage = prev.contains("mass_storage")
         if (!alreadyMassStorage) RootShell.run("setprop sys.usb.config mass_storage")
 
@@ -270,10 +340,14 @@ object Gadget {
         for (i in 0 until 20) {
             delay(200)
             val s = readState()
-            if (s.exposed && s.file == rootFile) { exposed = true; break }
+            if (s.exposed && s.lunOf(rootFile) != null) { exposed = true; break }
         }
         var warning = if (exposed) null
         else "The image is loaded, but the phone did not switch its USB port to mass storage mode."
+        if (warning == null && "nosecond" in r.out)
+            warning = "The kernel refused a second drive, so only Mass Storage 1 is there."
+        if (warning == null && "nospeed" in r.out)
+            warning = "The kernel refused the USB speed setting, so the phone offers its normal speed."
 
         // CD-ROM of a big image: the kernel says "file too big ... using only first N blocks" when it caps it.
         var cdCapped: Boolean? = null
@@ -286,35 +360,78 @@ object Gadget {
                     "${rootFile.substringAfterLast('/')} will not work as CD-ROM. Host it as Read-only USB."
             }
         }
-        return Result.success(HostOutcome(if (alreadyMassStorage) null else prev.ifEmpty { null }, warning, cdCapped))
+        return Result.success(HostOutcome(if (alreadyMassStorage) null else prev.ifEmpty { null }, warning, cdCapped, speed0))
     }
 
     /**
      * Puts the USB mode back. With a saved mode from before hosting it is always set again: while the cable is out
      * HyperOS switches the gadget to MTP by itself and would bring mass storage back on replug.
      * Without a saved mode (hosted by another app) only a mass storage mode is changed, to MTP.
+     * [speed0]: the max_speed from before PhoneDrive changed it, written back first (the gadget must be detached
+     * for that; the mode switch attaches it again).
      */
-    private fun restoreScript(restoreTo: String?): String {
+    private fun restoreScript(p: GadgetPaths, restoreTo: String?, speed0: String?): String {
         val saved = restoreTo?.takeIf { it.isNotBlank() && !it.contains("mass_storage") }
-        return if (saved != null) "setprop sys.usb.config ${q(saved)}"
+        val sp = speed0?.takeIf { it in SPEEDS && p.hasMaxSpeed }
+        val speed = if (sp == null) "" else """
+            G=${q(p.gadget)}
+            if [ "${'$'}(cat ${'$'}G/max_speed 2>/dev/null)" != "$sp" ]; then
+              echo > ${'$'}G/UDC 2>/dev/null; echo $sp > ${'$'}G/max_speed 2>/dev/null
+            fi
+        """.trimIndent() + "\n"
+        return speed + if (saved != null) "setprop sys.usb.config ${q(saved)}"
         else "case \"${'$'}(getprop sys.usb.config)\" in *mass_storage*) setprop sys.usb.config mtp ;; esac"
     }
 
-    /** Ejects the image and puts the USB mode back to [restoreTo] (the mode before hosting). */
-    suspend fun eject(restoreTo: String?): Result<Unit> {
+    /** Empties drive [lun] and puts its flags back to a plain disk. */
+    private fun clearLunScript(p: GadgetPaths, lun: Int) = """
+        ${ejectLunScript(p, lun)}
+        echo 0 > ${'$'}L/ro 2>/dev/null
+        [ -e ${'$'}L/cdrom ] && echo 0 > ${'$'}L/cdrom 2>/dev/null
+        [ -e ${'$'}L/nofua ] && echo 0 > ${'$'}L/nofua 2>/dev/null
+        [ -e ${'$'}L/inquiry_string ] && echo > ${'$'}L/inquiry_string 2>/dev/null
+    """.trimIndent()
+
+    /**
+     * Ejects drive [lun] (null = every drive). While another drive still holds an image the phone stays in mass
+     * storage mode (the PC sees that drive go empty, nothing re-connects). When no drive is left, the USB mode goes
+     * back to [restoreTo] (the mode before hosting), max_speed back to [speed0], and lun.1 is removed once the
+     * function is no longer active. Returns true when the USB mode was put back.
+     */
+    suspend fun eject(restoreTo: String?, lun: Int? = null, speed0: String? = null): Result<Boolean> {
         val p = paths() ?: return Result.failure(Exception("This kernel has no USB mass storage support."))
+        val s = readState()
+        val all = s.luns.map { it.index }.ifEmpty { listOf(0) }
+        val targets = if (lun == null) all else listOf(lun)
+        val leave = s.drives.none { it.index !in targets }
+        val fn = p.function.substringAfterLast('/')
         val r = RootShell.run(
-            """
-            ${ejectLunScript(p)}
-            echo 0 > ${'$'}L/ro 2>/dev/null
-            [ -e ${'$'}L/cdrom ] && echo 0 > ${'$'}L/cdrom 2>/dev/null
-            [ -e ${'$'}L/nofua ] && echo 0 > ${'$'}L/nofua 2>/dev/null
-            [ -e ${'$'}L/inquiry_string ] && echo > ${'$'}L/inquiry_string 2>/dev/null
-            sync
-            ${restoreScript(restoreTo)}
-            exit 0
-            """.trimIndent()
+            buildString {
+                targets.forEach { append(clearLunScript(p, it)).append('\n') }
+                if (leave) {
+                    append("sync\n")
+                    append(restoreScript(p, restoreTo, speed0)).append('\n')
+                    // lun.1 can only go once the vendor USB service has taken mass storage out (max ~3 s);
+                    // removing it while active would make the kernel drop the whole USB device.
+                    append(
+                        """
+                        F=${q(p.function)}; G=${q(p.gadget)}
+                        if [ -d ${'$'}F/lun.1 ]; then
+                          for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+                            on=0
+                            for l in ${'$'}G/configs/*/*; do
+                              [ -L "${'$'}l" ] && case "${'$'}(readlink "${'$'}l")" in */$fn) on=1 ;; esac
+                            done
+                            [ ${'$'}on = 0 ] && { rmdir ${'$'}F/lun.1 2>/dev/null; break; }
+                            sleep 0.2
+                          done
+                        fi
+                        """.trimIndent()
+                    ).append('\n')
+                }
+                append("exit 0")
+            }
         )
-        return if (r.ok) Result.success(Unit) else Result.failure(Exception(r.errorText.ifEmpty { "Eject failed." }))
+        return if (r.ok) Result.success(leave) else Result.failure(Exception(r.errorText.ifEmpty { "Eject failed." }))
     }
 }

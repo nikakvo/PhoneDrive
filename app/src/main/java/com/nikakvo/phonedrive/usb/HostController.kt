@@ -11,40 +11,45 @@ import kotlinx.coroutines.sync.withLock
 object HostController {
     private val lock = Mutex()
 
-    suspend fun host(context: Context, rootFile: String, mode: HostMode): Result<String?> = lock.withLock {
+    /** Hosts [rootFile] in [mode] on drive [lun] (0 = Mass Storage 1, 1 = Mass Storage 2). */
+    suspend fun host(context: Context, rootFile: String, mode: HostMode, lun: Int = 0): Result<String?> = lock.withLock {
         val prefs = PhoneDriveApp.prefs
+        val set = prefs.current()
         UsbMonitor.expectReconnect()
-        val res = Gadget.host(rootFile, mode, prefs.current().fastWrites)
+        val res = Gadget.host(rootFile, mode, set.fastWrites, lun, set.twoDrives, set.usbSpeed)
         if (res.isFailure) {
-            // A refused host can leave mass storage mode with an empty drive (the old image was already
-            // ejected). Put the USB mode back like an eject, so the PC never keeps a stale drive.
+            // A refused host can leave mass storage mode with no image at all (the old one was already ejected).
+            // Put the USB mode back like an eject, so the PC never keeps a stale drive.
             val s = runCatching { Gadget.readState() }.getOrNull()
             if (s != null && !s.loaded && s.usbConfig.contains("mass_storage")) {
-                Gadget.eject(prefs.prevUsbConfig())
+                Gadget.eject(prefs.prevUsbConfig(), null, prefs.speed0())
                 prefs.setPrevUsbConfig(null)
+                prefs.setSpeed0(null)
             }
         }
         UsbMonitor.expectReconnect()
         UsbMonitor.refresh()
         res.map { outcome ->
             outcome.cdCapped?.let { prefs.setCdCapped(it, Gadget.kernel()) }
-            // Remember the USB mode from before hosting only once; a swap keeps the first one.
+            // Remember the USB mode (and speed) from before hosting only once; a swap keeps the first one.
             if (outcome.prevUsbConfig != null && prefs.prevUsbConfig() == null) {
                 prefs.setPrevUsbConfig(outcome.prevUsbConfig)
             }
+            if (outcome.speed0 != null && prefs.speed0() == null) prefs.setSpeed0(outcome.speed0)
             ensureService(context)
             outcome.warning
         }
     }
 
-    suspend fun eject(): Result<Unit> = lock.withLock {
+    /** Ejects drive [lun], or every drive when null. The USB mode goes back when no drive is left. */
+    suspend fun eject(lun: Int? = null): Result<Unit> = lock.withLock {
         val prefs = PhoneDriveApp.prefs
         UsbMonitor.expectReconnect()
-        val res = Gadget.eject(prefs.prevUsbConfig())
-        if (res.isSuccess) prefs.setPrevUsbConfig(null)
+        val res = Gadget.eject(prefs.prevUsbConfig(), lun, prefs.speed0())
+        res.onSuccess { left -> if (left) { prefs.setPrevUsbConfig(null); prefs.setSpeed0(null) } }
         UsbMonitor.expectReconnect()
         UsbMonitor.refresh()
-        res
+        res.map { }
     }
 
     /** Starts the notification service (it stops itself as soon as nothing is hosted). */

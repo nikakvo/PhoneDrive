@@ -110,6 +110,9 @@ class HostService : LifecycleService() {
         }
     }
 
+    /** "Read-only", or "Read-only + Writable" with two drives. */
+    private fun modes(s: UsbState) = s.drives.joinToString(" + ") { it.mode?.short.orEmpty() }
+
     private fun buildNotification(s: UsbState?, error: String? = null): Notification {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -119,12 +122,12 @@ class HostService : LifecycleService() {
             this, 1, Intent(this, HostService::class.java).setAction(ACTION_EJECT),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val title = if (s?.loaded == true) "Hosting ${Paths.name(s.file)}" else "PhoneDrive"
+        val title = if (s?.loaded == true) "Hosting ${s.names}" else "PhoneDrive"
         val text = when {
             error != null -> error
             s == null || !s.loaded -> "Preparing..."
-            !s.linked -> "${s.mode?.short} - not visible to the PC (USB mode not switched)"
-            else -> "${s.mode?.short} - " + when (s.link) {
+            !s.linked -> "${modes(s)} - not visible to the PC (USB mode not switched)"
+            else -> "${modes(s)} - " + when (s.link) {
                 Link.CONNECTED -> "connected, ${speedLabel(s.speed)}"
                 else -> linkReason(s.link)
             }

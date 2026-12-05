@@ -8,7 +8,7 @@ import org.junit.Test
 class LinkTrackerTest {
     private val udc = "a600000.dwc3"
     private fun st(state: String, power: String, bound: Boolean = true, speed: String = "high-speed") = UsbState(
-        supported = true, file = "/data/media/0/iso/x.img", readOnly = true, udc = if (bound) udc else "",
+        supported = true, luns = listOf(Lun(0, "/data/media/0/iso/x.img", readOnly = true)), udc = if (bound) udc else "",
         udcState = state, speed = speed, maxSpeed = if (bound) "super-speed-plus" else "", linked = true, power = power,
     )
 
@@ -75,7 +75,7 @@ class LinkTrackerTest {
         assertEquals("UNKNOWN", after.speed)
         assertEquals(false, after.pcReady)
         // the file, mode and mass storage link stay the live values the whole time
-        assertTrue(unbound.loaded && unbound.readOnly && unbound.linked)
+        assertTrue(unbound.loaded && unbound.mode == HostMode.READ_ONLY && unbound.linked)
     }
 
     @Test fun reconnectingWhenNotComingFromConnected() {
@@ -146,5 +146,21 @@ class LinkTrackerTest {
         val loop = listOf(st("configured", "1"), st("not attached", "1"))
         for (i in 0 until 12) t.settle(loop[i % 2], i * 1000L)
         assertEquals(Link.NO_CABLE, t.settle(st("not attached", "0", speed = "UNKNOWN"), 12500).link)
+    }
+
+    @Test fun twoDrives() {
+        val s = UsbState(
+            supported = true,
+            luns = listOf(Lun(0), Lun(1, "/data/media/0/iso/drivers.img")),
+            udc = udc, udcState = "configured", linked = true, power = "1",
+        )
+        assertEquals(true, s.loaded)
+        assertEquals(true, s.hasSecond)
+        assertEquals("/data/media/0/iso/drivers.img", s.file)
+        assertEquals(1, s.lunOf("/data/media/0/iso/drivers.img")?.index)
+        assertEquals(null, s.lunOf("/data/media/0/iso/x.img"))
+        assertEquals(HostMode.WRITABLE, s.mode)
+        assertEquals("drivers.img (Writable)", s.namesWithModes)
+        assertEquals(true, s.exposed)
     }
 }

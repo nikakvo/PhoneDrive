@@ -49,6 +49,8 @@ object RootShell {
     /**
      * Runs a long command (checksum, creating a big image) in its own root shell,
      * so the main shell stays free for the live status. [jobFile] lets [cancel] stop it.
+     * [cmd] must be ONE command: it is exec'd (so Cancel kills the command itself). Pass a script as
+     * `sh -c '<script>'`, otherwise only its first command runs.
      */
     suspend fun runLong(cmd: String, jobFile: String): ShellResult = withContext(Dispatchers.IO) {
         val shell = Shell.Builder.create().setFlags(Shell.FLAG_MOUNT_MASTER).build()

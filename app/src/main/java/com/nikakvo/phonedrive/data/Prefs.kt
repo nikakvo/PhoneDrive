@@ -20,6 +20,10 @@ data class Settings(
     val fastWrites: Boolean = false,
     /** Order of the image list (kept). The family filter is not kept: the list always opens showing all. */
     val sortBy: SortBy = SortBy.NAME_ASC,
+    /** Two drives at once: Mass Storage 2 (lun.1) next to Mass Storage 1 (off by default). */
+    val twoDrives: Boolean = false,
+    /** USB speed the phone offers while hosting (max_speed), "" = the phone's own setting. */
+    val usbSpeed: String = "",
     /** False only until the stored settings are read, so "choose a folder" never flashes up for a moment. */
     val loaded: Boolean = false,
 )
@@ -31,6 +35,9 @@ class Prefs(private val context: Context) {
         val fastWrites = booleanPreferencesKey("fast_writes")
         val sortBy = stringPreferencesKey("sort_by")
         val shortcutToken = stringPreferencesKey("shortcut_token") // proves a "Host <image>" shortcut is ours
+        val twoDrives = booleanPreferencesKey("two_drives")
+        val usbSpeed = stringPreferencesKey("usb_speed")
+        val speed0 = stringPreferencesKey("speed_before")          // max_speed before PhoneDrive changed it
         val created = stringSetPreferencesKey("created_images")   // root paths of images PhoneDrive created
         val prevUsb = stringPreferencesKey("prev_usb_config")     // USB mode before hosting started
         val cdCapped = booleanPreferencesKey("cd_capped")         // kernel cuts CD-ROM images at 2.36 GB (learned)
@@ -43,6 +50,8 @@ class Prefs(private val context: Context) {
             keepAwake = it[K.keepAwake] ?: true,
             fastWrites = it[K.fastWrites] ?: false,
             sortBy = SortBy.of(it[K.sortBy]),
+            twoDrives = it[K.twoDrives] ?: false,
+            usbSpeed = it[K.usbSpeed].orEmpty(),
             loaded = true,
         )
     }
@@ -55,6 +64,10 @@ class Prefs(private val context: Context) {
     suspend fun setKeepAwake(v: Boolean) = context.store.edit { it[K.keepAwake] = v }
     suspend fun setFastWrites(v: Boolean) = context.store.edit { it[K.fastWrites] = v }
     suspend fun setSortBy(v: SortBy) = context.store.edit { it[K.sortBy] = v.name }
+    suspend fun setTwoDrives(v: Boolean) = context.store.edit { it[K.twoDrives] = v }
+    suspend fun setUsbSpeed(v: String) = context.store.edit { it[K.usbSpeed] = v }
+    suspend fun speed0(): String? = context.store.data.first()[K.speed0]
+    suspend fun setSpeed0(v: String?) = context.store.edit { if (v == null) it.remove(K.speed0) else it[K.speed0] = v }
 
     /** Random token for home screen shortcuts, made on first use. */
     suspend fun shortcutToken(): String {

@@ -46,7 +46,7 @@ class EjectTileService : TileService() {
         if (s?.loaded == true) {
             tile.state = Tile.STATE_ACTIVE
             tile.label = "Eject"
-            tile.subtitle = Paths.name(s.file)
+            tile.subtitle = s.names
         } else {
             tile.state = Tile.STATE_INACTIVE
             tile.label = "PhoneDrive"
