@@ -22,6 +22,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
@@ -54,12 +59,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,6 +91,10 @@ import com.nikakvo.phonedrive.data.ChecksumType
 import com.nikakvo.phonedrive.data.Content
 import com.nikakvo.phonedrive.data.Expected
 import com.nikakvo.phonedrive.data.Family
+import com.nikakvo.phonedrive.data.FsLayout
+import com.nikakvo.phonedrive.data.FamilyFilter
+import com.nikakvo.phonedrive.data.ListView
+import com.nikakvo.phonedrive.data.SortBy
 import com.nikakvo.phonedrive.data.Kind
 import com.nikakvo.phonedrive.data.ImageFile
 import com.nikakvo.phonedrive.data.Paths
@@ -90,6 +104,9 @@ import com.nikakvo.phonedrive.ui.formatDate
 import com.nikakvo.phonedrive.ui.formatSize
 import com.nikakvo.phonedrive.data.Detect
 import com.nikakvo.phonedrive.ui.theme.AppBarBlue
+import com.nikakvo.phonedrive.ui.theme.ChoiceExfat
+import com.nikakvo.phonedrive.ui.theme.ChoiceFat32
+import com.nikakvo.phonedrive.ui.theme.ChoiceNone
 import com.nikakvo.phonedrive.ui.theme.Divider
 import com.nikakvo.phonedrive.ui.theme.Bad
 import com.nikakvo.phonedrive.ui.theme.Ok
@@ -111,7 +128,11 @@ private sealed interface Dlg {
     data class Menu(val img: ImageFile) : Dlg
     data class Rename(val img: ImageFile) : Dlg
     data class Resize(val img: ImageFile) : Dlg
+    data class ConfirmErase(
+        val img: ImageFile, val bytes: Long, val fs: FsLayout.Fs?, val table: FsLayout.Table, val label: String,
+    ) : Dlg
     data class Delete(val img: ImageFile) : Dlg
+    data class Shortcut(val img: ImageFile) : Dlg
     data class ChecksumPick(val img: ImageFile) : Dlg
     data class ChecksumResult(val img: ImageFile, val type: ChecksumType, val hash: String) : Dlg
     data class Info(val title: String, val text: String) : Dlg
@@ -135,12 +156,29 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
     val hasCdrom by vm.hasCdrom.collectAsStateWithLifecycle()
     val contents by vm.contents.collectAsStateWithLifecycle()
     val cdCapped by vm.cdCapped.collectAsStateWithLifecycle()
+    val filter by vm.filter.collectAsStateWithLifecycle()
+    var sortMenu by remember { mutableStateOf(false) }
     var dlg by remember { mutableStateOf<Dlg?>(null) }
     var picking by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
             PdTopBar("PhoneDrive", actions = {
+                Box {
+                    IconButton(onClick = { sortMenu = true }) { Icon(Icons.AutoMirrored.Filled.Sort, "Sort") }
+                    DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                        SortBy.entries.forEach { s ->
+                            DropdownMenuItem(
+                                text = { Text(s.label) },
+                                leadingIcon = {
+                                    if (s == settings.sortBy) Icon(Icons.Filled.Check, null)
+                                    else Spacer(Modifier.size(24.dp))
+                                },
+                                onClick = { vm.setSortBy(s); sortMenu = false },
+                            )
+                        }
+                    }
+                }
                 IconButton(onClick = vm::refresh) { Icon(Icons.Filled.Refresh, "Refresh") }
                 IconButton(onClick = { go(Screen.SETTINGS) }) { Icon(Icons.Filled.Settings, "Settings") }
                 IconButton(onClick = { go(Screen.HELP) }) { Icon(Icons.AutoMirrored.Filled.HelpOutline, "Help") }
@@ -160,6 +198,14 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
             StatusRow(usb) { go(Screen.STATUS) }
             HorizontalDivider(color = Divider)
             val err = listError
+            // Family filter chips: only when the detected images have more than one family.
+            val families = images.mapNotNull { img -> contents[img.rootPath]?.family?.let { img.rootPath to it } }.toMap()
+            val present = FamilyFilter.entries.filter { f -> f != FamilyFilter.ALL && images.any { f.matches(families[it.rootPath]) } }
+            val shown = ListView.apply(images, families, settings.sortBy, filter)
+            if (err == null && images.isNotEmpty() && (present.size > 1 || filter != FamilyFilter.ALL)) {
+                FilterRow(filter, listOf(FamilyFilter.ALL) + present, { f -> images.count { f.matches(families[it.rootPath]) } }, vm::setFilter)
+                HorizontalDivider(color = Divider)
+            }
             when {
                 !settings.loaded -> {}
                 settings.imageDir.isEmpty() -> EmptyState(
@@ -173,8 +219,13 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
                     "No images yet",
                     "Put .iso or .img files into ${settings.imageDir}, or tap + to create a blank image.",
                 )
+                shown.isEmpty() -> EmptyState(
+                    "Nothing to show",
+                    "No image in ${settings.imageDir} matches the filter \"${filter.label}\".",
+                    action = "SHOW ALL",
+                ) { vm.setFilter(FamilyFilter.ALL) }
                 else -> LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
-                    items(images, key = { it.rootPath }) { img ->
+                    items(shown, key = { it.rootPath }) { img ->
                         val hostedMode = usb?.takeIf { it.file == img.rootPath }?.mode
                         val content = contents[img.rootPath]
                         ImageRow(
@@ -259,6 +310,8 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
                             vm.verify(d.img) { exp, actual -> dlg = Dlg.VerifyResult(d.img, exp, actual) }
                         }
                         MenuItem("Calculate checksum") { dlg = Dlg.ChecksumPick(d.img) }
+                        if (contents[d.img.rootPath]?.hostable != false && vm.shortcutsSupported())
+                            MenuItem("Add to home screen") { dlg = Dlg.Shortcut(d.img) }
                         MenuItem("Rename", enabled = !hosted) { dlg = Dlg.Rename(d.img) }
                         MenuItem("Resize (grow)", enabled = !hosted) { dlg = Dlg.Resize(d.img) }
                         MenuItem("Delete", enabled = !hosted) { dlg = Dlg.Delete(d.img) }
@@ -281,29 +334,123 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
             )
         }
         is Dlg.Resize -> {
+            val content = contents[d.img.rootPath]
+            val table = content?.let { eraseTable(it) }
             var text by remember(d) { mutableStateOf("") }
             var unit by remember(d) { mutableStateOf(SizeUnit.GB) }
+            var erase by remember(d) { mutableStateOf(false) }
+            val startFs = when (content?.fileSystems?.firstOrNull()) {
+                "exFAT" -> FsLayout.Fs.EXFAT
+                "FAT32" -> FsLayout.Fs.FAT32
+                else -> null
+            }
+            var fs by remember(d) { mutableStateOf(startFs) }
+            var driveLabel by remember(d) { mutableStateOf("") }
+            LaunchedEffect(d) { if (content != null && startFs != null) driveLabel = vm.labelOf(d.img, content) }
             val bytes = parseSize(text, unit)
             val valid = bytes != null && bytes > d.img.size
+            val keepText = when {
+                content?.kind == Kind.GPT_DISK || content?.kind == Kind.MBR_DISK ->
+                    "The partition and its files stay as they are; the new space is left empty after it. Windows can " +
+                        "extend an NTFS partition into it (Disk Management - Extend Volume); FAT32 and exFAT need a tool " +
+                        "such as GParted."
+                content?.kind == Kind.VOLUME -> "The file system and its files stay as they are, at their old size."
+                else -> "The new space is added at the end of the image."
+            }
             AlertDialog(
                 onDismissRequest = { dlg = null },
                 title = { Text("Resize ${d.img.name}", maxLines = 2, overflow = TextOverflow.Ellipsis) },
                 text = {
-                    Column {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
                         Text("Current size: ${formatSize(d.img.size)}")
                         Spacer(Modifier.height(12.dp))
                         SizeField("New size", text, { text = it }, unit, { unit = it })
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "Only growing is possible. Partitions inside the image keep their size. Windows can " +
-                                "extend only NTFS partitions; FAT32 and exFAT need a tool such as GParted.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text("Only growing is possible.", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (table == null) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(keepText, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else {
+                            Spacer(Modifier.height(8.dp))
+                            ChoiceRow(!erase, "Keep the files", keepText) { erase = false }
+                            ChoiceRow(erase, "Erase and use the full size",
+                                "A new, empty ${if (table == FsLayout.Table.NONE) "file system" else table.label + " partition"} " +
+                                    "over the whole new size. All files in the image are deleted.") { erase = true }
+                            if (erase) {
+                                Spacer(Modifier.height(4.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    AccentChip(fs == FsLayout.Fs.EXFAT, ChoiceExfat, "exFAT") { fs = FsLayout.Fs.EXFAT }
+                                    AccentChip(fs == FsLayout.Fs.FAT32, ChoiceFat32, "FAT32") { fs = FsLayout.Fs.FAT32 }
+                                    AccentChip(fs == null, ChoiceNone, "Blank") { fs = null }
+                                }
+                                val f = fs
+                                if (f != null) OutlinedTextField(
+                                    driveLabel, { driveLabel = it }, singleLine = true,
+                                    label = { Text("Drive label") },
+                                    isError = driveLabel.isNotEmpty() && !FsLayout.labelValid(FsLayout.cleanLabel(driveLabel, f), f),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) else Text(
+                                    if (table == FsLayout.Table.NONE) "The image becomes all zeros, like a new USB stick."
+                                    else "One empty partition: host it as Writable USB and format it on the PC (for example NTFS).",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                     }
                 },
-                confirmButton = { TextButton(enabled = valid, onClick = { vm.grow(d.img, bytes!!); dlg = null }) { Text("RESIZE") } },
+                confirmButton = {
+                    TextButton(enabled = valid, onClick = {
+                        dlg = if (erase && table != null) Dlg.ConfirmErase(d.img, bytes!!, fs, table, driveLabel.trim())
+                        else { vm.grow(d.img, bytes!!); null }
+                    }) { Text(if (erase) "NEXT" else "RESIZE") }
+                },
                 dismissButton = { TextButton(onClick = { dlg = null }) { Text("CANCEL") } },
+            )
+        }
+        is Dlg.ConfirmErase -> AlertDialog(
+            onDismissRequest = { dlg = null },
+            icon = { Icon(Icons.Filled.Warning, null, tint = Bad) },
+            title = { Text("Erase ${d.img.name}?") },
+            text = {
+                Text("Every file in the image is deleted and it becomes ${formatSize(d.bytes)} " + when {
+                    d.fs != null -> "of empty ${d.fs.label}" + if (d.label.isNotEmpty()) " named \"${d.label}\"." else "."
+                    d.table == FsLayout.Table.NONE -> "of zeros."
+                    else -> "with one empty partition."
+                } + " This cannot be undone.")
+            },
+            confirmButton = {
+                TextButton(onClick = { vm.reformat(d.img, d.bytes, d.fs, d.table, d.label); dlg = null }) {
+                    Text("ERASE AND RESIZE", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { dlg = null }) { Text("CANCEL") } },
+        )
+        is Dlg.Shortcut -> {
+            val content = contents[d.img.rootPath]
+            val cdNote = cdromNote(d.img, content, cdCapped)
+            AlertDialog(
+                onDismissRequest = { dlg = null },
+                title = { Text("Add to home screen", maxLines = 1) },
+                text = {
+                    Column {
+                        Text("A home screen icon that hosts ${d.img.name} with one tap. Choose the mode:",
+                            modifier = Modifier.padding(bottom = 8.dp))
+                        listOf(HostMode.READ_ONLY, HostMode.WRITABLE, HostMode.CDROM).forEach { m ->
+                            if (m == HostMode.CDROM && !hasCdrom) return@forEach
+                            val note = when {
+                                m == HostMode.CDROM -> cdNote
+                                m == HostMode.WRITABLE && d.img.rootPath !in created ->
+                                    "the PC can change the image with every tap"
+                                else -> null
+                            }
+                            SheetOption(m, note, padded = false) { vm.pinShortcut(d.img, it); dlg = null }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { dlg = null }) { Text("CANCEL") } },
             )
         }
         is Dlg.Delete -> AlertDialog(
@@ -509,6 +656,28 @@ private fun ImageRow(
     }
 }
 
+/** One row of family filter chips with the number of images for each. */
+@Composable
+private fun FilterRow(
+    selected: FamilyFilter,
+    options: List<FamilyFilter>,
+    count: (FamilyFilter) -> Int,
+    onPick: (FamilyFilter) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        options.forEach { f ->
+            FilterChip(
+                selected = f == selected,
+                onClick = { onPick(f) },
+                label = { Text("${f.label} (${count(f)})") },
+            )
+        }
+    }
+}
+
 @Composable
 private fun ModeChip(mode: HostMode, color: Color) {
     Row(
@@ -573,9 +742,9 @@ private fun HostSheet(
 }
 
 @Composable
-private fun SheetOption(mode: HostMode, note: String?, onPick: (HostMode) -> Unit) {
+private fun SheetOption(mode: HostMode, note: String?, padded: Boolean = true, onPick: (HostMode) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable { onPick(mode) }.padding(horizontal = 24.dp, vertical = 14.dp),
+        Modifier.fillMaxWidth().clickable { onPick(mode) }.padding(horizontal = if (padded) 24.dp else 0.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(modeIcon(mode), null, tint = if (note == null) modeColor(mode) else TextSecondary)
@@ -584,6 +753,34 @@ private fun SheetOption(mode: HostMode, note: String?, onPick: (HostMode) -> Uni
             Text("${mode.label} on Mass Storage 1",
                 color = if (note == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
             if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        }
+    }
+}
+
+/**
+ * Partition table to keep when the image is erased to its full size, or null when that choice is not offered:
+ * a GPT or MBR disk with one partition, or a file system without a table. Ventoy, ISOs and disks with
+ * more partitions only grow.
+ */
+private fun eraseTable(c: Content): FsLayout.Table? = when {
+    c.kind == Kind.GPT_DISK && c.partitions == 1 -> FsLayout.Table.GPT
+    c.kind == Kind.MBR_DISK && c.partitions == 1 -> FsLayout.Table.MBR
+    c.kind == Kind.VOLUME -> FsLayout.Table.NONE
+    else -> null
+}
+
+/** One choice with a radio button, its title and a short text under it. */
+@Composable
+private fun ChoiceRow(selected: Boolean, title: String, text: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        RadioButton(selected = selected, onClick = onClick)
+        Spacer(Modifier.width(4.dp))
+        Column(Modifier.padding(top = 12.dp)) {
+            Text(title)
+            Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

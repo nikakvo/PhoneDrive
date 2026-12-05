@@ -18,6 +18,8 @@ data class Settings(
     val keepAwake: Boolean = true,
     /** nofua=1 for Writable images: faster writes, the phone flushes them a few seconds later (off by default). */
     val fastWrites: Boolean = false,
+    /** Order of the image list (kept). The family filter is not kept: the list always opens showing all. */
+    val sortBy: SortBy = SortBy.NAME_ASC,
     /** False only until the stored settings are read, so "choose a folder" never flashes up for a moment. */
     val loaded: Boolean = false,
 )
@@ -27,6 +29,8 @@ class Prefs(private val context: Context) {
         val imageDir = stringPreferencesKey("image_dir")
         val keepAwake = booleanPreferencesKey("keep_awake")
         val fastWrites = booleanPreferencesKey("fast_writes")
+        val sortBy = stringPreferencesKey("sort_by")
+        val shortcutToken = stringPreferencesKey("shortcut_token") // proves a "Host <image>" shortcut is ours
         val created = stringSetPreferencesKey("created_images")   // root paths of images PhoneDrive created
         val prevUsb = stringPreferencesKey("prev_usb_config")     // USB mode before hosting started
         val cdCapped = booleanPreferencesKey("cd_capped")         // kernel cuts CD-ROM images at 2.36 GB (learned)
@@ -38,6 +42,7 @@ class Prefs(private val context: Context) {
             imageDir = it[K.imageDir].orEmpty(),
             keepAwake = it[K.keepAwake] ?: true,
             fastWrites = it[K.fastWrites] ?: false,
+            sortBy = SortBy.of(it[K.sortBy]),
             loaded = true,
         )
     }
@@ -49,6 +54,17 @@ class Prefs(private val context: Context) {
     suspend fun setImageDir(path: String) = context.store.edit { it[K.imageDir] = path }
     suspend fun setKeepAwake(v: Boolean) = context.store.edit { it[K.keepAwake] = v }
     suspend fun setFastWrites(v: Boolean) = context.store.edit { it[K.fastWrites] = v }
+    suspend fun setSortBy(v: SortBy) = context.store.edit { it[K.sortBy] = v.name }
+
+    /** Random token for home screen shortcuts, made on first use. */
+    suspend fun shortcutToken(): String {
+        context.store.data.first()[K.shortcutToken]?.let { return it }
+        val t = java.util.UUID.randomUUID().toString()
+        var out = t
+        context.store.edit { out = it[K.shortcutToken] ?: t.also { v -> it[K.shortcutToken] = v } }
+        return out
+    }
+    suspend fun existingShortcutToken(): String = context.store.data.first()[K.shortcutToken].orEmpty()
 
     suspend fun addCreated(rootPath: String) = context.store.edit {
         it[K.created] = (it[K.created] ?: emptySet()) + rootPath

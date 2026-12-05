@@ -103,6 +103,9 @@ private val sections = listOf(
         )),
         Block.P("PhoneDrive finds this from the drive label and the folder names at the top of the image " +
             "(for example sources and bootmgr for Windows, casper or live for Linux), never from the file name."),
+        Block.P("Sort the list with the sort button at the top (name, size or date, either way round; PhoneDrive " +
+            "keeps your choice). When the folder holds images of more than one family, chips above the list filter it " +
+            "(All, Windows, Linux, Data, Other) with the number of images in each. The filter always starts at All."),
         Block.P("The coloured bar and chip mark the hosted image: green = Read-only, orange = Writable, purple = CD-ROM. " +
             "The status line turns green when the PC really has the drive, amber while it is loaded but not visible yet."),
     )),
@@ -178,6 +181,9 @@ private val sections = listOf(
             "For a big drive with installers or other files, create a blank image with GPT instead and format it as " +
                 "NTFS on the PC - or create it with exFAT right away."
         ),
+        Block.P(
+            "Ventoy works the same way: install Ventoy on the blank image from the PC, then copy ISOs onto it."
+        ),
     )),
     Section("Linux ISOs", listOf(
         Block.P(
@@ -219,11 +225,16 @@ private val sections = listOf(
                 "and tells you which original file it is - or that it is in no list.",
             "Calculate checksum" to "SHA-256, SHA-1, MD5 or SHA-512 of the image.",
             "Rename" to "Changes the file name.",
-            "Resize (grow)" to "Makes the image bigger. Partitions inside keep their size. Windows can extend only an " +
-                "NTFS partition (Disk Management, Extend Volume); for FAT32 or exFAT use a partition tool such as " +
-                "GParted, or copy the files off and create a bigger image. On a GPT disk the backup partition table is " +
-                "no longer at the end after growing; Windows moves it there when the image is hosted as Writable USB, " +
-                "gdisk or parted fix it on Linux.",
+            "Resize (grow)" to "Makes the image bigger. Keep the files: the partition and its files stay as they " +
+                "are and the new space is left empty after it - formatting the drive on the PC does not use it. Windows " +
+                "can extend an NTFS partition into it (Disk Management, Extend Volume); for FAT32 or exFAT use a " +
+                "partition tool such as GParted. On a GPT disk the backup partition table is no longer at the end after " +
+                "growing; Windows moves it there when the image is hosted as Writable USB, gdisk or parted fix it on " +
+                "Linux. Erase and use the full size (an image with one partition, or a file system without a partition " +
+                "table): every file in the image is deleted and it gets a new, empty exFAT, FAT32 or blank partition " +
+                "over the whole new size, keeping the drive label.",
+            "Add to home screen" to "A home screen icon that hosts the image in the mode you choose with one tap. If " +
+                "the image is renamed or deleted, the icon is greyed out.",
             "Delete" to "Deletes the file from the phone.",
         )),
         Block.P("Rename, resize and delete are locked while the image is hosted."),

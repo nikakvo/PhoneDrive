@@ -8,6 +8,8 @@ import com.nikakvo.phonedrive.data.ChecksumType
 import com.nikakvo.phonedrive.data.Content
 import com.nikakvo.phonedrive.data.Detect
 import com.nikakvo.phonedrive.data.Expected
+import com.nikakvo.phonedrive.data.FamilyFilter
+import com.nikakvo.phonedrive.data.SortBy
 import com.nikakvo.phonedrive.data.ImageFile
 import com.nikakvo.phonedrive.data.FsLayout
 import com.nikakvo.phonedrive.data.Images
@@ -111,6 +113,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _hasNofua.value = paths.hasNofua
             kernelFlow.value = Gadget.kernel()
             _startup.value = Startup.READY
+            runShortcut()
             // No folder is made by itself: on the first start the user chooses or creates one.
             refresh()
             // An image may still be hosted from before (app was closed); bring the notification back.
@@ -262,10 +265,51 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Resize with "Erase and use the full size": grows [img] to [size] and makes a new [table] + [fs] (null = an
+     * empty partition, or all zeros with no table) over the whole size. Progress like Create image.
+     */
+    fun reformat(img: ImageFile, size: Long, fs: FsLayout.Fs?, table: FsLayout.Table, label: String) {
+        val bytes = if (fs == null && table == FsLayout.Table.NONE) size else size - size % (1024L * 1024)
+        val title = "Erasing ${img.name} and growing it to ${formatSize(bytes)}..."
+        val steps = Images.formatSteps(fs, table)
+        viewModelScope.launch {
+            _busy.value = Busy(title, cancellable = false, progress = 0f, step = null)
+            Images.reformat(img.rootPath, bytes, fs, table, label, getApplication<Application>().cacheDir) { i ->
+                _busy.value = Busy(title, false, progress = i.toFloat() / steps.size,
+                    step = "Step ${i + 1} of ${steps.size}: ${steps[i]}")
+            }
+                .onSuccess {
+                    // Made by PhoneDrive now: hosting it Writable needs no checksum warning.
+                    prefs.addCreated(img.rootPath)
+                    _busy.value = Busy(title, false, progress = 1f, step = "Done")
+                    delay(500)
+                    say("${img.name} is now ${formatSize(bytes)}, " + when {
+                        fs != null -> "empty ${fs.label}"
+                        table == FsLayout.Table.NONE -> "blank"
+                        else -> "one empty partition - format it on the PC"
+                    })
+                }
+                .onFailure { say(it.message) }
+            _busy.value = null
+            refresh()
+        }
+    }
+
+    /** Drive label of the image's file system (FAT32 / exFAT), "" when there is none. */
+    suspend fun labelOf(img: ImageFile, c: Content): String {
+        val fs = c.fileSystems.firstOrNull() ?: return ""
+        return runCatching { Images.currentLabel(img.rootPath, c.partStart, fs) }.getOrDefault("")
+    }
+
     fun rename(img: ImageFile, newName: String) {
         viewModelScope.launch {
             Images.rename(img.rootPath, newName)
-                .onSuccess { prefs.renameCreated(img.rootPath, it); say("Renamed to $newName") }
+                .onSuccess {
+                    prefs.renameCreated(img.rootPath, it)
+                    Shortcuts.disableFor(getApplication(), img.rootPath, "${img.name} was renamed")
+                    say("Renamed to $newName")
+                }
                 .onFailure { say(it.message) }
             refresh()
         }
@@ -274,7 +318,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun delete(img: ImageFile) {
         viewModelScope.launch {
             Images.delete(img.rootPath)
-                .onSuccess { prefs.removeCreated(img.rootPath); say("Deleted ${img.name}") }
+                .onSuccess {
+                    prefs.removeCreated(img.rootPath)
+                    Shortcuts.disableFor(getApplication(), img.rootPath, "${img.name} was deleted")
+                    say("Deleted ${img.name}")
+                }
                 .onFailure { say(it.message) }
             refresh()
         }
@@ -304,6 +352,51 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setKeepAwake(v: Boolean) { viewModelScope.launch { prefs.setKeepAwake(v) } }
     fun setFastWrites(v: Boolean) { viewModelScope.launch { prefs.setFastWrites(v) } }
+    fun setSortBy(v: SortBy) { viewModelScope.launch { prefs.setSortBy(v) } }
+
+    fun shortcutsSupported() = Shortcuts.supported(getApplication())
+
+    /** Asks the launcher to add a "Host <image>" shortcut to the home screen. */
+    fun pinShortcut(img: ImageFile, mode: HostMode) {
+        viewModelScope.launch {
+            if (!Shortcuts.pin(getApplication(), img, mode, prefs.shortcutToken()))
+                say("This home screen app does not support shortcuts.")
+        }
+    }
+
+    /** A "Host <image>" shortcut was tapped: hosts the image once PhoneDrive is ready (root checked). */
+    private var pendingShortcut: android.content.Intent? = null
+    /** Counts shortcut taps, so the activity can go back to the main screen for each one. */
+    private val _shortcutTaps = MutableStateFlow(0)
+    val shortcutTaps = _shortcutTaps.asStateFlow()
+    fun onShortcut(intent: android.content.Intent?) {
+        if (intent?.action != Shortcuts.ACTION_HOST) return
+        _shortcutTaps.value += 1
+        pendingShortcut = intent
+        if (_startup.value == Startup.READY) runShortcut()
+    }
+
+    private fun runShortcut() {
+        val intent = pendingShortcut ?: return
+        pendingShortcut = null
+        viewModelScope.launch {
+            val (path, mode) = Shortcuts.parse(intent, prefs.existingShortcutToken()) ?: return@launch
+            val name = path.substringAfterLast('/')
+            if (!RootShell.run("[ -f ${RootShell.q(path)} ]").ok) {
+                say("$name was not found. It was renamed, moved or deleted: remove this shortcut.")
+                return@launch
+            }
+            if (usb.value?.file == path && usb.value?.mode == mode) { say("$name is already hosted (${mode.short})"); return@launch }
+            HostController.host(getApplication(), path, mode)
+                .onSuccess { warn -> say(warn ?: "Hosting $name (${mode.short})") }
+                .onFailure { say(it.message) }
+        }
+    }
+
+    /** Family filter of the list: only for this run of the app, it always starts with All. */
+    private val _filter = MutableStateFlow(FamilyFilter.ALL)
+    val filter = _filter.asStateFlow()
+    fun setFilter(v: FamilyFilter) { _filter.value = v }
 
     suspend fun subDirs(dir: String) = Images.subDirs(dir)
 

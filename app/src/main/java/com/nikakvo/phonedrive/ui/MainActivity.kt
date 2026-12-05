@@ -55,6 +55,9 @@ class MainActivity : ComponentActivity() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
 
+        // Started from a "Host <image>" home screen shortcut (not again after a rotation).
+        if (savedInstanceState == null) vm.onShortcut(intent)
+
         setContent {
             PhoneDriveTheme {
                 val startup by vm.startup.collectAsStateWithLifecycle()
@@ -62,6 +65,10 @@ class MainActivity : ComponentActivity() {
                 var screen by rememberSaveable { mutableStateOf(Screen.MAIN) }
                 // Help can be opened from the main screen and from Settings: Back returns to where it came from.
                 var helpFrom by rememberSaveable { mutableStateOf(Screen.MAIN) }
+                // A tapped "Host <image>" shortcut always shows the main screen with the result.
+                val taps by vm.shortcutTaps.collectAsStateWithLifecycle()
+                var tapsSeen by rememberSaveable { mutableStateOf(0) }
+                LaunchedEffect(taps) { if (taps > tapsSeen) { tapsSeen = taps; screen = Screen.MAIN } }
                 val go: (Screen) -> Unit = { if (it == Screen.HELP) helpFrom = screen; screen = it }
                 val back: () -> Unit = {
                     screen = when (screen) {
@@ -100,6 +107,12 @@ class MainActivity : ComponentActivity() {
                 busy?.let { BusyDialog(it, vm::cancelBusy) }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        vm.onShortcut(intent)
     }
 
     override fun onStart() {

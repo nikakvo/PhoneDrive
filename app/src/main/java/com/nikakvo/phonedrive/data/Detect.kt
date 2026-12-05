@@ -26,6 +26,10 @@ data class Content(
     val fileSystems: List<String> = emptyList(),
     /** Windows / Linux / data, for the coloured icon and the word in the list. */
     val family: Family = Family.NONE,
+    /** GPT/MBR disks: partitions found (only the first two entries are read, so 0, 1 or 2). */
+    val partitions: Int = 0,
+    /** Byte offset of the first partition (0 for a volume without a partition table). */
+    val partStart: Long = 0,
 ) {
     /** True when CD-ROM mode shows real data. */
     val cdromUseful get() = kind == Kind.HYBRID_ISO || kind == Kind.ISO
@@ -187,7 +191,7 @@ object Detect {
         fsOf(s0, a["ext"])?.let { fs ->
             val tooBig = FsLayout.fsSectors(s0)?.let { it * 512 > img.size } == true
             val family = familyOf(img, listOf(0L to s0), listOf(fs))
-            return Content(Kind.VOLUME, "$fs volume (no partition table)" + if (tooBig) TOO_BIG else "", listOf(fs), family)
+            return Content(Kind.VOLUME, "$fs volume (no partition table)" + if (tooBig) TOO_BIG else "", listOf(fs), family, 0, 0)
         }
 
         // 5. Partitioned disks: read the boot sectors of the first two partitions
@@ -232,7 +236,7 @@ object Detect {
                 else -> name
             }
             val family = familyOf(img, starts.indices.mapNotNull { i -> b["b$i"]?.let { starts[i] to it } }, fss)
-            return Content(kind, what + if (tooBig) TOO_BIG else "", fss, family)
+            return Content(kind, what + if (tooBig) TOO_BIG else "", fss, family, starts.size, starts[0])
         }
         if (hasGpt) return Content(Kind.GPT_DISK, "GPT disk")
         if (hasMbr) return Content(Kind.MBR_DISK, "MBR disk")

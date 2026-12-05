@@ -152,37 +152,84 @@ object Images {
         userDir: String, fileName: String, bytes: Long, fs: FsLayout.Fs?, table: FsLayout.Table, label: String,
         workDir: java.io.File, onStep: (Int) -> Unit = {},
     ): Result<String> {
+        val lab = checkLayout(bytes, fs, table, label).getOrElse { return Result.failure(it) }
+        onStep(0)
+        val path = create(userDir, fileName, bytes).getOrElse { return Result.failure(it) }
+        val r = fill(path, bytes, fs, table, lab, workDir, onStep)
+        if (r.isFailure) RootShell.run("rm -f -- ${q(path)}")
+        return r.map { path }
+    }
+
+    /**
+     * Resize with "Erase and use the full size": grows the image at [rootPath] to [bytes] and makes a new
+     * partition table and file system over the whole size (same steps as [createFormatted]). The old files are
+     * gone afterwards (like a quick format). The first 32 MiB are zeroed first, so no old partition table, boot
+     * sector or backup boot sector is left for the PC to find. The image is not deleted when a step fails.
+     */
+    suspend fun reformat(
+        rootPath: String, bytes: Long, fs: FsLayout.Fs?, table: FsLayout.Table, label: String,
+        workDir: java.io.File, onStep: (Int) -> Unit = {},
+    ): Result<Unit> {
+        val lab = checkLayout(bytes, fs, table, label).getOrElse { return Result.failure(it) }
+        onStep(0)
+        val img = q(rootPath)
+        val mb = 1024L * 1024
+        val clear = minOf(32L, bytes / mb)
+        val r = RootShell.runLong(
+            "fallocate -l $bytes $img 2>/dev/null || { echo 'Not enough space to grow the image.'; exit 5; }; " +
+                "dd if=/dev/zero of=$img bs=$mb count=$clear conv=notrunc 2>/dev/null || { echo 'Could not clear the old file system.'; exit 6; }; exit 0",
+            JOB,
+        )
+        if (!r.ok) return Result.failure(Exception(r.errorText.ifEmpty { "Growing the image failed (code ${r.code})." }))
+        return fill(rootPath, bytes, fs, table, lab, workDir, onStep).recoverCatching {
+            throw Exception("${it.message} The old files are already gone: try again or delete the image.")
+        }
+    }
+
+    /** Checks a size / file system / table / label choice. Returns the cleaned label. */
+    private suspend fun checkLayout(bytes: Long, fs: FsLayout.Fs?, table: FsLayout.Table, label: String): Result<String> {
+        fun fail(msg: String) = Result.failure<String>(Exception(msg))
+        val part = FsLayout.partitionSectors(bytes, table)
+        if (part > FsLayout.tableMaxSectors(table)) return fail("An MBR partition can be at most 2 TB. Choose GPT.")
+        if (table != FsLayout.Table.NONE && part < FsLayout.PART_START)
+            return fail(if (table == FsLayout.Table.GPT) "With GPT the image needs at least 3 MB." else "With MBR the image needs at least 2 MB.")
+        if (fs == null) return Result.success("")
+        if (fs == FsLayout.Fs.FAT32 && part > FsLayout.MBR_MAX_SECTORS) return fail("FAT32 can be at most 2 TB. Choose exFAT.")
+        val min = if (fs == FsLayout.Fs.FAT32) FsLayout.FAT32_MIN_BYTES else FsLayout.EXFAT_MIN_BYTES
+        if (bytes < min) return fail("${fs.label} needs an image of at least ${min / (1024 * 1024)} MB.")
+        val lab = FsLayout.cleanLabel(label, fs)
+        if (!FsLayout.labelValid(lab, fs)) return fail("This drive label cannot be used for ${fs.label}.")
+        if (fs == FsLayout.Fs.EXFAT && !RootShell.run("command -v mkfs.exfat >/dev/null").ok)
+            return fail("This phone has no mkfs.exfat, so PhoneDrive cannot make exFAT. Choose FAT32.")
+        return Result.success(lab)
+    }
+
+    /**
+     * Writes the file system and partition table into the image at [path] (already [bytes] long, reading as zeros
+     * where it matters). The file system is built in a sparse temp file of exactly the partition size (FAT32 by
+     * [FsLayout], exFAT by mkfs.exfat), checked with the phone's fsck, then only its metadata head is copied into
+     * the image. Loop devices are not used: kernels with baseband_guard deny writes to them.
+     */
+    private suspend fun fill(
+        path: String, bytes: Long, fs: FsLayout.Fs?, table: FsLayout.Table, lab: String,
+        workDir: java.io.File, onStep: (Int) -> Unit,
+    ): Result<Unit> {
         val steps = formatSteps(fs, table)
         fun step(name: String) = onStep(steps.indexOf(name))
+        fun fail(msg: String): Result<Unit> = Result.failure(Exception(msg))
         val part = FsLayout.partitionSectors(bytes, table)
         val start = FsLayout.partStart(table)
-        if (part > FsLayout.tableMaxSectors(table)) return Result.failure(Exception("An MBR partition can be at most 2 TB. Choose GPT."))
-        if (table != FsLayout.Table.NONE && part < FsLayout.PART_START) return Result.failure(Exception(if (table == FsLayout.Table.GPT) "With GPT the image needs at least 3 MB." else "With MBR the image needs at least 2 MB."))
         if (fs == null) {
-            step(STEP_RESERVE)
-            val path = create(userDir, fileName, bytes).getOrElse { return Result.failure(it) }
-            if (table == FsLayout.Table.NONE) return Result.success(path)
+            if (table == FsLayout.Table.NONE) return Result.success(Unit)
             step(STEP_TABLE)
-            if (writeChunks(tableChunks(table, bytes, part, 0x07), path, workDir)) return Result.success(path)
-            RootShell.run("rm -f -- ${q(path)}")
-            return Result.failure(Exception("Writing the partition table failed."))
+            return if (writeChunks(tableChunks(table, bytes, part, 0x07), path, workDir)) Result.success(Unit)
+            else fail("Writing the partition table failed.")
         }
-        if (fs == FsLayout.Fs.FAT32 && part > FsLayout.MBR_MAX_SECTORS) return Result.failure(Exception("FAT32 can be at most 2 TB. Choose exFAT."))
-        val min = if (fs == FsLayout.Fs.FAT32) FsLayout.FAT32_MIN_BYTES else FsLayout.EXFAT_MIN_BYTES
-        if (bytes < min) return Result.failure(Exception("${fs.label} needs an image of at least ${min / (1024 * 1024)} MB."))
-        val lab = FsLayout.cleanLabel(label, fs)
-        if (!FsLayout.labelValid(lab, fs)) return Result.failure(Exception("This drive label cannot be used for ${fs.label}."))
-        val tools = RootShell.run("for t in mkfs.exfat fsck.exfat fsck_msdos; do command -v \$t >/dev/null && echo \$t; done").out
-        if (fs == FsLayout.Fs.EXFAT && "mkfs.exfat" !in tools)
-            return Result.failure(Exception("This phone has no mkfs.exfat, so PhoneDrive cannot make exFAT. Choose FAT32."))
+        val tools = RootShell.run("for t in fsck.exfat fsck_msdos; do command -v \$t >/dev/null && echo \$t; done").out
         val fsck = if (fs == FsLayout.Fs.EXFAT) "fsck.exfat" else "fsck_msdos"
-
-        step(STEP_RESERVE)
-        val path = create(userDir, fileName, bytes).getOrElse { return Result.failure(it) }
         val t = q(FS_TMP)
         val img = q(path)
-        fun fail(msg: String): Result<String> = Result.failure(Exception(msg))
-        val result: Result<String> = run {
+        val result: Result<Unit> = run {
             step(STEP_MAKE)
             if (!RootShell.run("rm -f $t; truncate -s ${part * FsLayout.SECTOR} $t").ok)
                 return@run fail("Could not make the temporary file in /data/local/tmp.")
@@ -242,10 +289,9 @@ object Images {
                 step(STEP_TABLE)
                 if (!writeChunks(tableChunks(table, bytes, part, fs.mbrType), path, workDir)) return@run fail("Writing the partition table failed.")
             }
-            Result.success(path)
+            Result.success(Unit)
         }
         RootShell.run("rm -f $t")
-        if (result.isFailure) RootShell.run("rm -f -- $img")
         return result
     }
 
@@ -277,6 +323,24 @@ object Images {
     private fun hex(s: String): ByteArray {
         val t = s.trim()
         return ByteArray(t.length / 2) { t.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+    }
+
+    /**
+     * Drive label of the FAT32 or exFAT file system at byte [start] of the image ("" when there is none),
+     * to keep it when the image is erased to its full size.
+     */
+    suspend fun currentLabel(rootPath: String, start: Long, fs: String): String {
+        val boot = hex(RootShell.run("xxd -p -s $start -l 512 ${q(rootPath)} | tr -d '\\n'").out.joinToString("").trim())
+        if (boot.size < 512) return ""
+        return when (fs) {
+            "FAT32" -> String(boot, 71, 11, Charsets.US_ASCII).trim().takeUnless { it == "NO NAME" }.orEmpty()
+            "exFAT" -> {
+                val root = FsLayout.exfatRootSector(boot) ?: return ""
+                val sec = hex(RootShell.run("xxd -p -s ${start + root * FsLayout.SECTOR} -l 512 ${q(rootPath)} | tr -d '\\n'").out.joinToString("").trim())
+                FsLayout.exfatLabel(sec).orEmpty()
+            }
+            else -> ""
+        }
     }
 
     /** Grows an image to [bytes]. The file systems inside are not touched. */

@@ -210,7 +210,7 @@ fun CreateImageScreen(vm: MainViewModel, onBack: () -> Unit) {
 
 /** A choice chip with its own [accent] while selected (fill, text and border), neutral when not. */
 @Composable
-private fun AccentChip(selected: Boolean, accent: Color, text: String, onClick: () -> Unit) {
+fun AccentChip(selected: Boolean, accent: Color, text: String, onClick: () -> Unit) {
     FilterChip(
         selected = selected,
         onClick = onClick,
