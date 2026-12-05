@@ -14,7 +14,7 @@ object HostController {
     suspend fun host(context: Context, rootFile: String, mode: HostMode): Result<String?> = lock.withLock {
         val prefs = PhoneDriveApp.prefs
         UsbMonitor.expectReconnect()
-        val res = Gadget.host(rootFile, mode)
+        val res = Gadget.host(rootFile, mode, prefs.current().fastWrites)
         if (res.isFailure) {
             // A refused host can leave mass storage mode with an empty drive (the old image was already
             // ejected). Put the USB mode back like an eject, so the PC never keeps a stale drive.

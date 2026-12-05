@@ -16,6 +16,8 @@ data class Settings(
     /** User path of the images folder, e.g. /storage/emulated/0/iso. "" = not chosen yet (first start). */
     val imageDir: String = "",
     val keepAwake: Boolean = true,
+    /** nofua=1 for Writable images: faster writes, the phone flushes them a few seconds later (off by default). */
+    val fastWrites: Boolean = false,
     /** False only until the stored settings are read, so "choose a folder" never flashes up for a moment. */
     val loaded: Boolean = false,
 )
@@ -24,6 +26,7 @@ class Prefs(private val context: Context) {
     private object K {
         val imageDir = stringPreferencesKey("image_dir")
         val keepAwake = booleanPreferencesKey("keep_awake")
+        val fastWrites = booleanPreferencesKey("fast_writes")
         val created = stringSetPreferencesKey("created_images")   // root paths of images PhoneDrive created
         val prevUsb = stringPreferencesKey("prev_usb_config")     // USB mode before hosting started
         val cdCapped = booleanPreferencesKey("cd_capped")         // kernel cuts CD-ROM images at 2.36 GB (learned)
@@ -34,6 +37,7 @@ class Prefs(private val context: Context) {
         Settings(
             imageDir = it[K.imageDir].orEmpty(),
             keepAwake = it[K.keepAwake] ?: true,
+            fastWrites = it[K.fastWrites] ?: false,
             loaded = true,
         )
     }
@@ -44,6 +48,7 @@ class Prefs(private val context: Context) {
 
     suspend fun setImageDir(path: String) = context.store.edit { it[K.imageDir] = path }
     suspend fun setKeepAwake(v: Boolean) = context.store.edit { it[K.keepAwake] = v }
+    suspend fun setFastWrites(v: Boolean) = context.store.edit { it[K.fastWrites] = v }
 
     suspend fun addCreated(rootPath: String) = context.store.edit {
         it[K.created] = (it[K.created] ?: emptySet()) + rootPath

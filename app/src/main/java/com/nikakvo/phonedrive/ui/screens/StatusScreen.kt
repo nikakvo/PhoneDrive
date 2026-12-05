@@ -42,6 +42,7 @@ import com.nikakvo.phonedrive.ui.theme.Coral
 import com.nikakvo.phonedrive.ui.theme.Ok
 import com.nikakvo.phonedrive.ui.theme.Warn
 import com.nikakvo.phonedrive.ui.theme.modeColor
+import com.nikakvo.phonedrive.usb.HostMode
 import com.nikakvo.phonedrive.usb.Link
 import com.nikakvo.phonedrive.usb.UsbState
 
@@ -84,6 +85,10 @@ fun StatusScreen(vm: MainViewModel, onBack: () -> Unit) {
                             InfoLine("Path", Paths.toUser(s.file))
                             if (size != null) InfoLine("Size", com.nikakvo.phonedrive.ui.formatSize(size))
                             InfoLine("Mode", s.mode?.label.orEmpty(), s.mode?.let { modeColor(it) } ?: MaterialTheme.colorScheme.onSurface)
+                            if (s.mode == HostMode.WRITABLE) InfoLine(
+                                "Writes",
+                                if (s.nofua) "Fast - eject before you unplug" else "Safe - every forced write is saved at once",
+                            )
                             InfoLine(
                                 "Visible to the PC",
                                 visibleText(s),

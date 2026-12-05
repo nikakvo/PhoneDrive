@@ -17,6 +17,20 @@ object DriveName {
     private val version = Regex("^v\\.?\\d+(\\.\\d+)*$|^\\d+(\\.\\d+)+$|^\\d{4,}$", RegexOption.IGNORE_CASE)
     private val lettersThenNumber = Regex("^([A-Za-z]+)(\\d+[A-Za-z0-9]*)$")
 
+    /**
+     * The 4-character SCSI revision field from the app version: "1.2.0" or "1.2.0-debug" -> "1.20".
+     * The PC shows it in the drive properties.
+     */
+    fun revision(versionName: String): String {
+        val p = versionName.substringBefore('-').split('.').filter { it.isNotEmpty() }
+        val r = when (p.size) {
+            0 -> ""
+            1 -> p[0]
+            else -> p[0] + "." + p.drop(1).joinToString("")
+        }
+        return r.filter { it.code in 32..126 }.take(4).padEnd(4)
+    }
+
     fun of(rootFile: String): String {
         val base = rootFile.substringAfterLast('/').substringBeforeLast('.')
         val ascii = base.map { if (it.code in 33..126 && it != '\'') it else ' ' }.joinToString("")

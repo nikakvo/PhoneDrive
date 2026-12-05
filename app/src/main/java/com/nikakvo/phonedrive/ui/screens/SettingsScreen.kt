@@ -48,6 +48,7 @@ import com.nikakvo.phonedrive.ui.theme.Divider
 @Composable
 fun SettingsScreen(vm: MainViewModel, go: (Screen) -> Unit, onBack: () -> Unit) {
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val hasNofua by vm.hasNofua.collectAsStateWithLifecycle()
     var picking by remember { mutableStateOf(false) }
 
     Scaffold(topBar = { PdTopBar("Settings", onBack = onBack) }) { pad ->
@@ -62,6 +63,15 @@ fun SettingsScreen(vm: MainViewModel, go: (Screen) -> Unit, onBack: () -> Unit) 
                 "Keep the CPU running while an image is hosted, so long copies are never interrupted.",
                 settings.keepAwake,
                 vm::setKeepAwake,
+            )
+            SwitchRow(
+                "Fast writes (Writable USB)",
+                if (hasNofua) "Faster copies to a Writable image. The phone saves the data a few seconds later, so " +
+                    "always eject before you unplug. Applies the next time an image is hosted."
+                else "Not available: this kernel has no nofua setting for USB mass storage.",
+                settings.fastWrites && hasNofua,
+                vm::setFastWrites,
+                enabled = hasNofua,
             )
             HorizontalDivider(color = Divider)
 
@@ -88,17 +98,28 @@ fun SettingRow(title: String, summary: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SwitchRow(title: String, summary: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun SwitchRow(
+    title: String,
+    summary: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
+) {
+    // A missing kernel feature greys the row out; the summary then says why.
+    val alpha = if (enabled) 1f else 0.5f
     Row(
-        Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(horizontal = 16.dp, vertical = 14.dp),
+        Modifier.fillMaxWidth().clickable(enabled = enabled) { onChange(!checked) }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title, style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha))
+            Text(summary, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha))
         }
         Spacer(Modifier.width(16.dp))
-        Switch(checked = checked, onCheckedChange = onChange)
+        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
     }
 }
 

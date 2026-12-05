@@ -66,6 +66,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _hasCdrom = MutableStateFlow(true)
     val hasCdrom = _hasCdrom.asStateFlow()
 
+    private val _hasNofua = MutableStateFlow(true)
+    val hasNofua = _hasNofua.asStateFlow()
+
     /** Detected content per image (key: root path). Cached by path + size + mtime. */
     private val _contents = MutableStateFlow<Map<String, Content>>(emptyMap())
     val contents = _contents.asStateFlow()
@@ -105,6 +108,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val paths = Gadget.paths()
             if (paths == null) { _startup.value = Startup.NO_GADGET; return@launch }
             _hasCdrom.value = paths.hasCdrom
+            _hasNofua.value = paths.hasNofua
             kernelFlow.value = Gadget.kernel()
             _startup.value = Startup.READY
             // No folder is made by itself: on the first start the user chooses or creates one.
@@ -299,6 +303,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setKeepAwake(v: Boolean) { viewModelScope.launch { prefs.setKeepAwake(v) } }
+    fun setFastWrites(v: Boolean) { viewModelScope.launch { prefs.setFastWrites(v) } }
 
     suspend fun subDirs(dir: String) = Images.subDirs(dir)
 

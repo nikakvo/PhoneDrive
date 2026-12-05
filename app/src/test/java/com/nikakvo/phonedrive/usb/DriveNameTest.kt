@@ -31,4 +31,12 @@ class DriveNameTest {
         assertEquals(names.size, names.toSet().size)
         assertTrue(DriveName.of("/x/probe-Тест-very-long-name-1234567890.img").length <= 16)
     }
+
+    @Test fun revisionFromVersion() {
+        assertEquals("1.20", DriveName.revision("1.2.0"))
+        assertEquals("1.20", DriveName.revision("1.2.0-debug"))
+        assertEquals("1.10", DriveName.revision("1.1.0"))
+        assertEquals("2.0 ", DriveName.revision("2.0"))
+        assertEquals("    ", DriveName.revision(""))
+    }
 }

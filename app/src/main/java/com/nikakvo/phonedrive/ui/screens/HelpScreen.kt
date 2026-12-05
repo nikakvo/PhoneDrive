@@ -200,6 +200,13 @@ private val sections = listOf(
             "Notification" to "Stays while an image is hosted and has an Eject button.",
             "Quick Settings tile" to "Add the PhoneDrive tile to see what is hosted and eject it with one tap.",
             "Keep awake" to "Keeps the CPU running while hosting (Settings). On by default.",
+            "Fast writes" to "Settings - Fast writes (Writable USB). Off by default. The PC asks for some writes to be saved " +
+                "at once (\"write through\", Windows does it for every USB stick); with this on, the phone keeps them " +
+                "in memory and saves them a few seconds later, so copying to a Writable image is faster. Eject in " +
+                "PhoneDrive (or on the PC) before you unplug: Eject saves everything first. Unplugging the cable alone " +
+                "loses nothing as long as the phone keeps running - only a phone crash or restart in those seconds " +
+                "would. Applies the next time an image is hosted; the Status screen shows Writes: Fast or Safe. Greyed " +
+                "out when the kernel has no nofua setting.",
         )),
         Block.P("When an image is ejected, PhoneDrive puts the USB mode back to what it was before hosting."),
     )),
@@ -234,13 +241,15 @@ private val sections = listOf(
             "Cannot eject" to "If the PC locks the drive, PhoneDrive still ejects it: kernels with forced_eject free " +
                 "it directly, on other kernels PhoneDrive disconnects the drive from the PC for a moment. If that also " +
                 "fails, eject it on the PC first, then try again.",
-            "Slow copying" to "See the Speed line. USB 2.0 is limited to about 35-40 MB/s in practice.",
+            "Slow copying" to "See the Speed line. USB 2.0 is limited to about 35-40 MB/s in practice. Copying to a " +
+                "Writable image gets faster with Settings - Fast writes.",
         )),
     )),
     Section("Manual commands", listOf(
         Block.P("For checking from a terminal (Termux or adb shell). Paths are for most Qualcomm phones."),
         Block.Cmd("Show the hosted image", "su -c '/system/bin/cat /config/usb_gadget/g1/functions/mass_storage.0/lun.0/file'"),
         Block.Cmd("Show the drive name the PC sees", "su -c '/system/bin/cat /config/usb_gadget/g1/functions/mass_storage.0/lun.0/inquiry_string'"),
+        Block.Cmd("Is Fast writes on? (1 = on)", "su -c '/system/bin/cat /config/usb_gadget/g1/functions/mass_storage.0/lun.0/nofua'"),
         Block.Cmd("Does the kernel have forced_eject?", "su -c '/system/bin/ls -l /config/usb_gadget/g1/functions/mass_storage.0/lun.0/forced_eject'"),
         Block.Cmd("Show the USB link speed", "su -c '/system/bin/cat /sys/class/udc/$(/system/bin/cat /config/usb_gadget/g1/UDC)/current_speed'"),
     )),
