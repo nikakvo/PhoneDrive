@@ -330,7 +330,9 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
                         if (contents[d.img.rootPath]?.hostable != false && vm.shortcutsSupported())
                             MenuItem("Add to home screen") { dlg = Dlg.Shortcut(d.img) }
                         MenuItem("Rename", enabled = !hosted) { dlg = Dlg.Rename(d.img) }
-                        MenuItem("Resize (grow)", enabled = !hosted) { dlg = Dlg.Resize(d.img) }
+                        // A packed file (gzip, ZIP, 7-Zip...) is not a disk: growing it would only break it.
+                        if (contents[d.img.rootPath]?.kind != Kind.COMPRESSED)
+                            MenuItem("Resize (grow)", enabled = !hosted) { dlg = Dlg.Resize(d.img) }
                         MenuItem("Delete", enabled = !hosted) { dlg = Dlg.Delete(d.img) }
                     }
                 },

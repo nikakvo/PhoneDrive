@@ -66,21 +66,31 @@ object Unpack {
         PackedFiles.parseDir(readBytes(img.rootPath, pos.offset, pos.size.toInt()))
     }
 
-    /** Lets XZ for Java read the xz index at the end of the file through root, for the exact unpacked size. */
+    /**
+     * Lets XZ for Java read the xz index at the end of the file through root, for the exact unpacked size.
+     * The index is read a few bytes at a time, so reads come from a 256 KiB window fetched in one root call.
+     */
     private class RootSeekable(private val path: String, private val len: Long) : SeekableInputStream() {
         private var pos = 0L
+        private var winStart = -1L
+        private var win = ByteArray(0)
         override fun length() = len
         override fun position() = pos
         override fun seek(p: Long) { pos = p }
         override fun read(): Int { val b = ByteArray(1); return if (read(b, 0, 1) == 1) b[0].toInt() and 0xFF else -1 }
         override fun read(b: ByteArray, off: Int, n: Int): Int {
             if (pos >= len) return -1
-            val want = minOf(n.toLong(), len - pos, 1 * MB).toInt()
-            val data = kotlinx.coroutines.runBlocking { readBytes(path, pos, want) }
-            if (data.isEmpty()) return -1
-            System.arraycopy(data, 0, b, off, data.size)
-            pos += data.size
-            return data.size
+            if (winStart < 0 || pos < winStart || pos >= winStart + win.size) {
+                val want = minOf(256 * 1024L, len - pos).toInt()
+                win = kotlinx.coroutines.runBlocking { readBytes(path, pos, want) }
+                winStart = pos
+                if (win.isEmpty()) return -1
+            }
+            val at = (pos - winStart).toInt()
+            val k = minOf(n, win.size - at)
+            System.arraycopy(win, at, b, off, k)
+            pos += k
+            return k
         }
     }
 

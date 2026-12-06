@@ -317,7 +317,12 @@ object Gadget {
               # PC reads the device type (CD or disk) and the drive name only when the device connects, so it would
               # keep the old ones. Re-attach the gadget to the controller once (about 0.5 s) so the PC sees them.
               U=${'$'}(cat ${'$'}G/UDC 2>/dev/null)
-              if [ -n "${'$'}U" ]; then echo > ${'$'}G/UDC; sleep 0.5; echo "${'$'}U" > ${'$'}G/UDC; echo reattached; fi
+              if [ -n "${'$'}U" ]; then
+                echo > ${'$'}G/UDC; sleep 0.5
+                # The vendor USB service may have attached it again by itself in the meantime: never attach twice.
+                [ -z "${'$'}(cat ${'$'}G/UDC 2>/dev/null)" ] && echo "${'$'}U" > ${'$'}G/UDC 2>/dev/null
+                echo reattached
+              fi
             elif [ -n "$sp" ] && [ "${'$'}(cat ${'$'}G/max_speed 2>/dev/null)" != "$sp" ]; then
               # max_speed can only be written while the gadget is detached; the vendor USB service attaches it
               # again when the mode is switched right after this.
