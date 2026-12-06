@@ -797,8 +797,9 @@ private fun HostSheet(
     onPick: (HostMode, Int) -> Unit,
 ) {
     val cdNote = cdromNote(img, content, cdCapped)
+    // Only with the option on: a left-over lun.1 with the option off is not offered (it is removed on the next host).
     // Mass Storage 2 can be chosen when it exists, or when PhoneDrive will add it now (nothing hosted yet).
-    val showDrives = twoDrives || usb?.hasSecond == true
+    val showDrives = twoDrives
     val secondReady = usb?.hasSecond == true || usb?.loaded != true
     val firstFree = usb?.luns?.firstOrNull { it.index == 0 }?.loaded != true
     var lun by remember { mutableStateOf(if (!firstFree && showDrives && secondReady) 1 else 0) }

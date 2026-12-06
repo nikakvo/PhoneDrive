@@ -51,6 +51,7 @@ import com.nikakvo.phonedrive.usb.UsbState
 fun StatusScreen(vm: MainViewModel, onBack: () -> Unit) {
     val usb by vm.usb.collectAsStateWithLifecycle()
     val images by vm.images.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
     val s = usb
 
     Scaffold(
@@ -139,9 +140,12 @@ fun StatusScreen(vm: MainViewModel, onBack: () -> Unit) {
                         )
                         if (s.link == Link.CONNECTED && !isSuperSpeed(s.speed) && isSuperSpeed(s.maxSpeed)) {
                             Text(
-                                "The phone supports ${speedLabel(s.maxSpeed)}, but this connection runs at USB 2.0. " +
+                                if (settings.usbSpeed == "high-speed" && s.loaded)
+                                    "USB 2.0 because Settings - USB speed is set to USB 2.0."
+                                else "The phone supports ${speedLabel(s.maxSpeed)}, but this connection runs at USB 2.0. " +
                                     "A USB 3 cable and a USB 3 port on the PC (often blue or marked SS) make copying much faster.",
-                                color = Warn, style = MaterialTheme.typography.bodySmall,
+                                color = if (settings.usbSpeed == "high-speed" && s.loaded) MaterialTheme.colorScheme.onSurfaceVariant else Warn,
+                                style = MaterialTheme.typography.bodySmall,
                             )
                         }
                         InfoLine("USB mode", s.usbConfig.ifEmpty { "-" })

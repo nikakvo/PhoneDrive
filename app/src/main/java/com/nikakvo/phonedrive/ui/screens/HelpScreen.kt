@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -46,6 +47,8 @@ private sealed interface Block {
     data class P(val text: String) : Block
     data class Rows(val rows: List<Pair<String, String>>) : Block
     data class Cmd(val title: String, val cmd: String) : Block
+    /** A tappable line that opens [url] in the user's browser. */
+    data class Link(val text: String, val url: String) : Block
 }
 
 private data class Section(val title: String, val blocks: List<Block>)
@@ -272,6 +275,9 @@ private val sections = listOf(
     Section("Troubleshooting", listOf(
         Block.Rows(listOf(
             "PC shows nothing" to "Check the Status screen. Try another cable or port, and make sure the image is hosted.",
+            "Unknown USB Device (Device Descriptor Request Failed)" to "Windows lost the phone and keeps failing until it " +
+                "is restarted - another port or the phone's restart does not help. Restart Windows. With the Developer " +
+                "Options Persist module, see its section below.",
             "Status says Power only" to "The cable charges the phone but carries no data, or it is plugged into a " +
                 "charger. Use a data cable and a USB port of the PC.",
             "Status says the link keeps dropping" to "Try another cable or port. Apps or modules that switch USB " +
@@ -285,6 +291,14 @@ private val sections = listOf(
             "Slow copying" to "See the Speed line. USB 2.0 is limited to about 35-40 MB/s in practice. Copying to a " +
                 "Writable image gets faster with Settings - Fast writes.",
         )),
+    )),
+    Section("Developer Options Persist", listOf(
+        Block.P("If you use the Developer Options Persist module, turn OFF its option \"USB debugging only while a " +
+            "computer is connected\". It switches USB debugging off and on every time the link drops, and each switch " +
+            "makes Android rebuild the USB functions - right while PhoneDrive reconnects a drive (a swap, a second " +
+            "drive). The PC can then lose the phone (\"Unknown USB Device - Device Descriptor Request Failed\") until " +
+            "Windows is restarted. With the option off, PhoneDrive and the module work together fine."),
+        Block.Link("Developer Options Persist on GitHub", "https://github.com/nikakvo/developer-option-persist"),
     )),
     Section("Extras and what they need", listOf(
         Block.P("Read-only, Writable and CD-ROM work on any kernel with USB mass storage in configfs. Some extras need " +
@@ -370,6 +384,18 @@ private fun BlockView(b: Block) {
             }
         }
         is Block.Cmd -> CommandBox(b.title, b.cmd)
+        is Block.Link -> {
+            val uri = androidx.compose.ui.platform.LocalUriHandler.current
+            Row(
+                Modifier.fillMaxWidth().clickable { runCatching { uri.openUri(b.url) } }.padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(b.text, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f))
+                Icon(Icons.AutoMirrored.Filled.OpenInNew, "Open in browser",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            }
+        }
     }
 }
 
