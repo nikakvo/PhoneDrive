@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -46,7 +47,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.nikakvo.phonedrive.ui.Busy
-import com.nikakvo.phonedrive.ui.theme.AppBarBlue
+import com.nikakvo.phonedrive.ui.theme.Accent
+import com.nikakvo.phonedrive.ui.theme.Background
 import com.nikakvo.phonedrive.ui.theme.Ok
 import kotlinx.coroutines.launch
 
@@ -57,21 +59,29 @@ val LocalSnackbar = staticCompositionLocalOf { SnackbarHostState() }
 fun PdTopBar(
     title: String,
     onBack: (() -> Unit)? = null,
+    onMenu: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     TopAppBar(
         title = { Text(title) },
         navigationIcon = {
-            if (onBack != null) IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            when {
+                onBack != null -> IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                }
+                onMenu != null -> IconButton(onClick = onMenu) {
+                    Icon(Icons.Filled.Menu, contentDescription = "Open menu")
+                }
             }
         },
         actions = actions,
+        // No coloured bar: the title sits on the dark ground, actions in grey.
         colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = AppBarBlue,
-            titleContentColor = Color.White,
-            navigationIconContentColor = Color.White,
-            actionIconContentColor = Color.White,
+            containerColor = Background,
+            scrolledContainerColor = Background,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+            actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         ),
     )
 }
@@ -99,7 +109,7 @@ fun BusyDialog(busy: Busy, onCancel: () -> Unit) {
                     LinearProgressIndicator(
                         progress = { p },
                         modifier = Modifier.fillMaxWidth().height(6.dp),
-                        color = if (p >= 1f) Ok else AppBarBlue,
+                        color = if (p >= 1f) Ok else Accent,
                         trackColor = MaterialTheme.colorScheme.surfaceVariant,
                         strokeCap = StrokeCap.Round,
                         gapSize = 0.dp,

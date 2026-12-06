@@ -213,7 +213,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun host(img: ImageFile, mode: HostMode, lun: Int = 0) {
         viewModelScope.launch {
             HostController.host(getApplication(), img.rootPath, mode, lun)
-                .onSuccess { warn -> say(warn ?: "Hosting ${img.name} (${mode.short}" + (if (lun > 0) ", Mass Storage ${lun + 1})" else ")")) }
+                .onSuccess { warn -> say(warn ?: "Hosting ${img.name} (${mode.short}" + (if (lun > 0) ", Drive ${lun + 1})" else ")")) }
                 .onFailure { say(it.message) }
         }
     }

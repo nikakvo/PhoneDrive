@@ -78,7 +78,7 @@ fun SettingsScreen(vm: MainViewModel, go: (Screen) -> Unit, onBack: () -> Unit) 
             )
             SwitchRow(
                 "Two drives at once",
-                "Adds Mass Storage 2, so two images are on the PC together (for example Windows setup and a driver " +
+                "Adds Drive 2, so two images are on the PC together (for example Windows setup and a driver " +
                     "drive). The host menu then lets you choose the drive. Takes effect the next time nothing is hosted.",
                 settings.twoDrives,
                 vm::setTwoDrives,

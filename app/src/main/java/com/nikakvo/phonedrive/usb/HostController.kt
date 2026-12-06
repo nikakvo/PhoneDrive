@@ -11,7 +11,7 @@ import kotlinx.coroutines.sync.withLock
 object HostController {
     private val lock = Mutex()
 
-    /** Hosts [rootFile] in [mode] on drive [lun] (0 = Mass Storage 1, 1 = Mass Storage 2). */
+    /** Hosts [rootFile] in [mode] on drive [lun] (0 = Drive 1, 1 = Drive 2). */
     suspend fun host(context: Context, rootFile: String, mode: HostMode, lun: Int = 0): Result<String?> = lock.withLock {
         val prefs = PhoneDriveApp.prefs
         val set = prefs.current()

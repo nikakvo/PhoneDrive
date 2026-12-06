@@ -40,7 +40,8 @@ import com.nikakvo.phonedrive.data.FsLayout
 import com.nikakvo.phonedrive.data.ImageFile
 import com.nikakvo.phonedrive.ui.MainViewModel
 import com.nikakvo.phonedrive.ui.formatSize
-import com.nikakvo.phonedrive.ui.theme.AppBarBlue
+import com.nikakvo.phonedrive.ui.theme.Accent
+import com.nikakvo.phonedrive.ui.theme.OnAccent
 import com.nikakvo.phonedrive.ui.theme.ChoiceExfat
 import com.nikakvo.phonedrive.ui.theme.ChoiceFat32
 import com.nikakvo.phonedrive.ui.theme.ChoiceGpt
@@ -187,7 +188,7 @@ fun CreateImageScreen(vm: MainViewModel, onBack: () -> Unit) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                     Button(
                         onClick = create, enabled = valid,
-                        colors = ButtonDefaults.buttonColors(containerColor = AppBarBlue, contentColor = Color.White),
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent),
                     ) { Text("CREATE") }
                 }
             }

@@ -38,7 +38,8 @@ import com.nikakvo.phonedrive.ui.MainViewModel
 import com.nikakvo.phonedrive.ui.isSuperSpeed
 import com.nikakvo.phonedrive.ui.speedLabel
 import com.nikakvo.phonedrive.ui.theme.Bad
-import com.nikakvo.phonedrive.ui.theme.Coral
+import com.nikakvo.phonedrive.ui.theme.Accent
+import com.nikakvo.phonedrive.ui.theme.OnAccent
 import com.nikakvo.phonedrive.ui.theme.Ok
 import com.nikakvo.phonedrive.ui.theme.Warn
 import com.nikakvo.phonedrive.ui.theme.modeColor
@@ -74,7 +75,7 @@ fun StatusScreen(vm: MainViewModel, onBack: () -> Unit) {
                     Icon(Icons.Filled.Laptop, "PC", Modifier.size(48.dp), tint = if (s?.link == Link.CONNECTED) Ok else Color.White)
                 }
 
-                // One card per drive: Mass Storage 1, and Mass Storage 2 when it exists.
+                // One card per drive: Drive 1, and Drive 2 when it exists.
                 val luns = s?.luns?.ifEmpty { null } ?: listOf(Lun(0))
                 luns.forEach { lun ->
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
@@ -104,7 +105,7 @@ fun StatusScreen(vm: MainViewModel, onBack: () -> Unit) {
                         Button(
                             onClick = { vm.eject(lun.index) },
                             enabled = lun.loaded,
-                            colors = ButtonDefaults.buttonColors(containerColor = Coral, contentColor = Color.White),
+                            colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent),
                         ) {
                             Icon(Icons.Filled.Eject, null)
                             Spacer(Modifier.width(8.dp))

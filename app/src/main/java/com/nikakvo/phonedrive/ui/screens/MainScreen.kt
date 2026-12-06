@@ -108,7 +108,23 @@ import com.nikakvo.phonedrive.ui.Screen
 import com.nikakvo.phonedrive.ui.formatDate
 import com.nikakvo.phonedrive.ui.formatSize
 import com.nikakvo.phonedrive.data.Detect
-import com.nikakvo.phonedrive.ui.theme.AppBarBlue
+import com.nikakvo.phonedrive.ui.theme.Accent
+import com.nikakvo.phonedrive.ui.theme.AccentSoft
+import com.nikakvo.phonedrive.ui.theme.OnAccent
+import com.nikakvo.phonedrive.ui.theme.OnAccentSoft
+import com.nikakvo.phonedrive.ui.theme.WindowsBlue
+import com.nikakvo.phonedrive.ui.theme.LinuxYellow
+import com.nikakvo.phonedrive.ui.theme.DataTeal
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import kotlinx.coroutines.launch
 import com.nikakvo.phonedrive.ui.theme.ChoiceExfat
 import com.nikakvo.phonedrive.ui.theme.ChoiceFat32
 import com.nikakvo.phonedrive.ui.theme.ChoiceNone
@@ -166,10 +182,34 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
     var sortMenu by remember { mutableStateOf(false) }
     var dlg by remember { mutableStateOf<Dlg?>(null) }
     var picking by remember { mutableStateOf(false) }
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val uri = LocalUriHandler.current
+    fun close(then: () -> Unit) { scope.launch { drawer.close() }; then() }
 
+    ModalNavigationDrawer(
+        drawerState = drawer,
+        drawerContent = {
+            PhoneDriveDrawer(
+                usb = usb,
+                current = "Images",
+                items = drawerItems(
+                    hasFolder = settings.imageDir.isNotEmpty(),
+                    onImages = { close {} },
+                    onStatus = { close { go(Screen.STATUS) } },
+                    onCreate = { close { go(Screen.CREATE) } },
+                    onFolder = { close { picking = true } },
+                    onSettings = { close { go(Screen.SETTINGS) } },
+                    onHelp = { close { go(Screen.HELP) } },
+                    onAbout = { close { go(Screen.ABOUT) } },
+                    onRelease = { close { runCatching { uri.openUri("https://github.com/nikakvo/PhoneDrive/releases/latest") } } },
+                ),
+            )
+        },
+    ) {
     Scaffold(
         topBar = {
-            PdTopBar("PhoneDrive", actions = {
+            PdTopBar("PhoneDrive", onMenu = { scope.launch { drawer.open() } }, actions = {
                 Box {
                     IconButton(onClick = { sortMenu = true }) { Icon(Icons.AutoMirrored.Filled.Sort, "Sort") }
                     DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
@@ -186,14 +226,15 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
                     }
                 }
                 IconButton(onClick = vm::refresh) { Icon(Icons.Filled.Refresh, "Refresh") }
-                IconButton(onClick = { go(Screen.SETTINGS) }) { Icon(Icons.Filled.Settings, "Settings") }
-                IconButton(onClick = { go(Screen.HELP) }) { Icon(Icons.AutoMirrored.Filled.HelpOutline, "Help") }
             })
         },
         floatingActionButton = {
             // Creating needs a folder: no + until one is chosen.
             if (settings.imageDir.isNotEmpty()) {
-                FloatingActionButton(onClick = { go(Screen.CREATE) }, containerColor = AppBarBlue, contentColor = Color.White) {
+                FloatingActionButton(
+                    onClick = { go(Screen.CREATE) }, containerColor = Accent, contentColor = OnAccent,
+                    shape = RoundedCornerShape(20.dp),
+                ) {
                     Icon(Icons.Filled.Add, "Create blank image")
                 }
             }
@@ -202,7 +243,6 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
             StatusRow(usb) { go(Screen.STATUS) }
-            HorizontalDivider(color = Divider)
             val err = listError
             // Family filter chips: only when the detected images have more than one family.
             val families = images.mapNotNull { img -> contents[img.rootPath]?.family?.let { img.rootPath to it } }.toMap()
@@ -210,7 +250,6 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
             val shown = ListView.apply(images, families, settings.sortBy, filter)
             if (err == null && images.isNotEmpty() && (present.size > 1 || filter != FamilyFilter.ALL)) {
                 FilterRow(filter, listOf(FamilyFilter.ALL) + present, { f -> images.count { f.matches(families[it.rootPath]) } }, vm::setFilter)
-                HorizontalDivider(color = Divider)
             }
             when {
                 !settings.loaded -> {}
@@ -230,7 +269,10 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
                     "No image in ${settings.imageDir} matches the filter \"${filter.label}\".",
                     action = "SHOW ALL",
                 ) { vm.setFilter(FamilyFilter.ALL) }
-                else -> LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
+                else -> LazyColumn(
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 96.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     items(shown, key = { it.rootPath }) { img ->
                         val hostedLun = usb?.lunOf(img.rootPath)
                         val hostedMode = hostedLun?.mode
@@ -253,11 +295,11 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
                             },
                             onLongClick = { dlg = Dlg.Menu(img) },
                         )
-                        HorizontalDivider(color = Divider)
                     }
                 }
             }
         }
+    }
     }
 
     if (picking) FolderPicker(
@@ -639,19 +681,28 @@ fun StatusRow(usb: UsbState?, onClick: () -> Unit) {
         else -> "${linkReason(usb.link).replaceFirstChar { it.uppercase() }} - ${usb.names}" to Warn
     }
     val bg = when (color) {
-        Ok -> Ok.copy(alpha = 0.16f)
-        Warn -> Warn.copy(alpha = 0.14f)
-        else -> MaterialTheme.colorScheme.surfaceContainerLow
+        Ok -> Color(0xFF13231C)
+        Warn -> Color(0xFF2A2214)
+        else -> MaterialTheme.colorScheme.surfaceContainer
     }
+    val edge = when (color) {
+        Ok -> Color(0xFF1F3A2D)
+        Warn -> Color(0xFF4A3A1C)
+        else -> MaterialTheme.colorScheme.outlineVariant
+    }
+    // A card: coloured dot, what is hosted, and an arrow to the Status screen.
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).background(bg)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp).clip(RoundedCornerShape(18.dp))
+            .background(bg).border(1.dp, edge, RoundedCornerShape(18.dp)).clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Filled.Usb, null, tint = color, modifier = Modifier.size(20.dp))
+        Box(Modifier.size(10.dp).clip(CircleShape).background(color))
         Spacer(Modifier.width(12.dp))
-        Text(text, color = color, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        Icon(Icons.AutoMirrored.Filled.ArrowForward, "Status", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(text, color = if (color == Ok || color == Warn) MaterialTheme.colorScheme.onSurface else color,
+            fontWeight = if (usb?.loaded == true) FontWeight.Medium else FontWeight.Normal,
+            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Icon(Icons.AutoMirrored.Filled.ArrowForward, "Status", tint = color.copy(alpha = 0.8f), modifier = Modifier.size(20.dp))
     }
 }
 
@@ -684,22 +735,26 @@ private fun ImageRow(
     onLongClick: () -> Unit,
 ) {
     val mc = hostedMode?.let { modeColor(it) }
+    val shape = RoundedCornerShape(16.dp)
+    // A card per image; the hosted one is tinted and outlined in its mode's colour.
     Row(
-        Modifier.fillMaxWidth().height(IntrinsicSize.Min)
-            .background(mc?.copy(alpha = 0.10f) ?: Color.Transparent)
+        Modifier.fillMaxWidth().clip(shape)
+            .background(mc?.copy(alpha = 0.10f)?.compositeOver(MaterialTheme.colorScheme.surfaceContainer)
+                ?: MaterialTheme.colorScheme.surfaceContainer)
+            .then(if (mc != null) Modifier.border(1.dp, mc.copy(alpha = 0.45f), shape) else Modifier)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Coloured bar on the left of the hosted image.
-        Box(Modifier.width(4.dp).fillMaxHeight().background(mc ?: Color.Transparent))
-        Row(Modifier.weight(1f).padding(start = 12.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+        Row(Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
             val (icon, tint) = kindIcon(img, content)
-            Icon(icon, null, tint = tint, modifier = Modifier.size(24.dp))
-            Spacer(Modifier.width(16.dp))
+            Box(
+                Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background((mc ?: tint).copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center,
+            ) { Icon(icon, null, tint = mc ?: tint, modifier = Modifier.size(22.dp)) }
+            Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(img.name, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    fontWeight = if (hostedMode != null) FontWeight.SemiBold else FontWeight.Normal)
+                Text(img.name, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                 val line = (summary ?: "Checking...") + " - " + formatDate(img.modified)
                 val bad = line.indexOf(Detect.TOO_BIG.trim())
                 val family = content?.family ?: Family.NONE
@@ -742,14 +797,29 @@ private fun FilterRow(
     onPick: (FamilyFilter) -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         options.forEach { f ->
+            val dot = when (f) {
+                FamilyFilter.WINDOWS -> WindowsBlue
+                FamilyFilter.LINUX -> LinuxYellow
+                FamilyFilter.DATA -> DataTeal
+                else -> null
+            }
             FilterChip(
                 selected = f == selected,
                 onClick = { onPick(f) },
-                label = { Text("${f.label} (${count(f)})") },
+                label = { Text("${f.label} ${count(f)}") },
+                leadingIcon = dot?.let { c -> { Box(Modifier.size(8.dp).clip(CircleShape).background(c)) } },
+                shape = RoundedCornerShape(20.dp),
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = AccentSoft, selectedLabelColor = OnAccentSoft,
+                ),
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true, selected = f == selected,
+                    borderColor = MaterialTheme.colorScheme.outlineVariant, selectedBorderColor = Accent,
+                ),
             )
         }
     }
@@ -777,7 +847,7 @@ private fun EmptyState(title: String, text: String, action: String? = null, onAc
                 Spacer(Modifier.height(8.dp))
                 Button(
                     onClick = onAction,
-                    colors = ButtonDefaults.buttonColors(containerColor = AppBarBlue, contentColor = Color.White),
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent),
                 ) { Text(action) }
             }
         }
@@ -798,34 +868,53 @@ private fun HostSheet(
 ) {
     val cdNote = cdromNote(img, content, cdCapped)
     // Only with the option on: a left-over lun.1 with the option off is not offered (it is removed on the next host).
-    // Mass Storage 2 can be chosen when it exists, or when PhoneDrive will add it now (nothing hosted yet).
+    // Drive 2 can be chosen when it exists, or when PhoneDrive will add it now (nothing hosted yet).
     val showDrives = twoDrives
     val secondReady = usb?.hasSecond == true || usb?.loaded != true
     val firstFree = usb?.luns?.firstOrNull { it.index == 0 }?.loaded != true
     var lun by remember { mutableStateOf(if (!firstFree && showDrives && secondReady) 1 else 0) }
     // Compact: one line per mode (like DriveDroid's host menu), image name and detected content on top.
-    ModalBottomSheet(onDismissRequest = onDismiss, dragHandle = null) {
-        Column(Modifier.padding(top = 16.dp, bottom = 8.dp)) {
-            Text("Host image using...", style = MaterialTheme.typography.titleMedium,
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    ) {
+        Column(Modifier.padding(bottom = 20.dp)) {
+            Text("Host image", style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = 24.dp))
             // Same text as the row, so header, row and CD-ROM line never disagree.
             Text(img.name + (content?.let { " - ${rowSummary(img, it, cdCapped)}" } ?: ""), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 24.dp).padding(top = 2.dp, bottom = 6.dp))
+                modifier = Modifier.padding(horizontal = 24.dp).padding(top = 2.dp, bottom = 12.dp))
             if (showDrives) {
-                Row(Modifier.padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Segmented Drive 1 / Drive 2 switch; "swap" when that drive already holds an image.
+                Row(
+                    Modifier.padding(horizontal = 24.dp).padding(bottom = 8.dp).fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.background)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp)).padding(4.dp),
+                ) {
                     listOf(0, 1).forEach { i ->
                         val held = usb?.luns?.firstOrNull { it.index == i }?.file?.substringAfterLast('/')
-                        FilterChip(
-                            selected = lun == i,
-                            enabled = i == 0 || secondReady,
-                            onClick = { lun = i },
-                            label = { Text("Mass Storage ${i + 1}" + (if (!held.isNullOrEmpty()) " - swap" else "")) },
-                        )
+                        val on = lun == i
+                        val enabled = i == 0 || secondReady
+                        Box(
+                            Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                                .background(if (on) AccentSoft else Color.Transparent)
+                                .then(if (on) Modifier.border(1.dp, Accent, RoundedCornerShape(12.dp)) else Modifier)
+                                .clickable(enabled = enabled) { lun = i }.padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "Drive ${i + 1}" + (if (!held.isNullOrEmpty()) " - swap" else ""),
+                                color = when { on -> OnAccentSoft; enabled -> TextSecondary; else -> TextSecondary.copy(alpha = 0.4f) },
+                                fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
                     }
                 }
                 if (!secondReady) Text(
-                    "Mass Storage 2 is added the next time PhoneDrive switches to mass storage: eject every drive first.",
+                    "Drive 2 is added the next time PhoneDrive switches to mass storage: eject every drive first.",
                     style = MaterialTheme.typography.bodySmall, color = TextSecondary,
                     modifier = Modifier.padding(horizontal = 24.dp),
                 )
@@ -846,16 +935,29 @@ private fun HostSheet(
 
 @Composable
 private fun SheetOption(mode: HostMode, note: String?, padded: Boolean = true, drive: Int = 0, onPick: (HostMode) -> Unit) {
+    val c = modeColor(mode)
+    // Icon in a tile of the mode's colour, the mode and one line about it (or why it would not work).
     Row(
-        Modifier.fillMaxWidth().clickable { onPick(mode) }.padding(horizontal = if (padded) 24.dp else 0.dp, vertical = 14.dp),
+        Modifier.fillMaxWidth().padding(horizontal = if (padded) 12.dp else 0.dp).clip(RoundedCornerShape(14.dp))
+            .clickable { onPick(mode) }.padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(modeIcon(mode), null, tint = if (note == null) modeColor(mode) else TextSecondary)
-        Spacer(Modifier.width(20.dp))
+        Box(
+            Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(c.copy(alpha = if (note == null) 0.16f else 0.08f)),
+            contentAlignment = Alignment.Center,
+        ) { Icon(modeIcon(mode), null, tint = if (note == null) c else c.copy(alpha = 0.5f), modifier = Modifier.size(20.dp)) }
+        Spacer(Modifier.width(16.dp))
         Column {
-            Text("${mode.label} on Mass Storage ${drive + 1}",
+            Text(mode.label + if (drive > 0) " on Drive ${drive + 1}" else "", fontWeight = FontWeight.Medium,
                 color = if (note == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-            if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            Text(
+                note ?: when (mode) {
+                    HostMode.READ_ONLY -> "The PC can read it, never change it"
+                    HostMode.WRITABLE -> "The PC can change the image"
+                    HostMode.CDROM -> "A CD/DVD drive - for ISOs"
+                },
+                style = MaterialTheme.typography.bodySmall, color = TextSecondary,
+            )
         }
     }
 }

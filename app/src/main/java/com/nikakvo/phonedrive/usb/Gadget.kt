@@ -26,7 +26,7 @@ data class GadgetPaths(
     fun lunPath(i: Int) = "$function/lun.$i"
 }
 
-/** One drive (LUN) of the mass storage function: Mass Storage [index] + 1 in the app. */
+/** One drive (LUN) of the mass storage function: Drive [index] + 1 in the app. */
 data class Lun(
     val index: Int,
     val file: String = "",          // root path of the loaded image, "" = empty
@@ -43,7 +43,7 @@ data class Lun(
             readOnly -> HostMode.READ_ONLY
             else -> HostMode.WRITABLE
         }
-    val label get() = "Mass Storage ${index + 1}"
+    val label get() = "Drive ${index + 1}"
 }
 
 /** Real USB state, read straight from configfs and sysfs. Nothing here is guessed. */
@@ -263,7 +263,7 @@ object Gadget {
     fun inquiryFor(rootFile: String): String = "PhoneDrv" + DriveName.of(rootFile).padEnd(16) + DriveName.revision(BuildConfig.VERSION_NAME)
 
     /**
-     * Hosts [rootFile] (a /data/media/... path) in [mode] on drive [lun] (0 = Mass Storage 1, 1 = Mass Storage 2).
+     * Hosts [rootFile] (a /data/media/... path) in [mode] on drive [lun] (0 = Drive 1, 1 = Drive 2).
      * An image already on that drive is swapped out without leaving USB mass storage mode.
      * [fastWrites] sets nofua=1 for a Writable image (kernels with lun.N/nofua); every other host sets it to 0.
      * [twoDrives]: lun.1 is made when PhoneDrive switches to mass storage (the kernel allows it only while the
@@ -304,7 +304,7 @@ object Gadget {
                 rmdir ${'$'}F/lun.1 2>/dev/null
               fi
             fi
-            [ $lun = 0 ] || [ -d ${'$'}F/lun.$lun ] || { echo "Mass Storage ${lun + 1} is not there yet. Eject every drive and host again: PhoneDrive adds it when it switches to mass storage."; exit 8; }
+            [ $lun = 0 ] || [ -d ${'$'}F/lun.$lun ] || { echo "Drive ${lun + 1} is not there yet. Eject every drive and host again: PhoneDrive adds it when it switches to mass storage."; exit 8; }
             ${ejectLunScript(p, lun)}
             [ -e ${'$'}L/inquiry_string ] && echo ${q(inquiryFor(rootFile))} > ${'$'}L/inquiry_string 2>/dev/null
             if [ -e ${'$'}L/cdrom ]; then echo $cd > ${'$'}L/cdrom || { echo "Could not set the CD-ROM flag."; exit 4; }; fi
@@ -350,7 +350,7 @@ object Gadget {
         var warning = if (exposed) null
         else "The image is loaded, but the phone did not switch its USB port to mass storage mode."
         if (warning == null && "nosecond" in r.out)
-            warning = "The kernel refused a second drive, so only Mass Storage 1 is there."
+            warning = "The kernel refused a second drive, so only Drive 1 is there."
         if (warning == null && "nospeed" in r.out)
             warning = "The kernel refused the USB speed setting, so the phone offers its normal speed."
 

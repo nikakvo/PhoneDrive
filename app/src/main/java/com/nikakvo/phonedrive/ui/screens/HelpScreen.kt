@@ -39,7 +39,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.nikakvo.phonedrive.ui.theme.AppBarBlue
+import com.nikakvo.phonedrive.ui.theme.Accent
+import com.nikakvo.phonedrive.ui.theme.OnAccent
 import com.nikakvo.phonedrive.ui.theme.Divider
 import kotlinx.coroutines.launch
 
@@ -61,6 +62,8 @@ private val sections = listOf(
                 "from it in the BIOS/UEFI boot menu or just open its files in the operating system."
         ),
         Block.P("PhoneDrive has no internet permission, no ads and no tracking. It never goes online."),
+        Block.P("The menu button at the top left opens the side menu: Status, Create image, Images folder, Settings, " +
+            "Help, About and Check for new release (opens the latest release page in your browser)."),
     )),
     Section("What you need", listOf(
         Block.Rows(listOf(
@@ -110,8 +113,9 @@ private val sections = listOf(
         Block.P("Sort the list with the sort button at the top (name, size or date, either way round; PhoneDrive " +
             "keeps your choice). When the folder holds images of more than one family, chips above the list filter it " +
             "(All, Windows, Linux, Data, Other) with the number of images in each. The filter always starts at All."),
-        Block.P("The coloured bar and chip mark the hosted image: green = Read-only, orange = Writable, purple = CD-ROM. " +
-            "The status line turns green when the PC really has the drive, amber while it is loaded but not visible yet."),
+        Block.P("The hosted image's card is tinted and outlined in its mode's colour, with a chip: green = Read-only, " +
+            "orange = Writable, purple = CD-ROM. The status card at the top turns green when the PC really has the " +
+            "drive, amber while it is loaded but not visible yet; tap it for the Status screen."),
     )),
     Section("Hosting modes", listOf(
         Block.P("Tap an image and choose how the PC should see it:"),
@@ -136,14 +140,14 @@ private val sections = listOf(
             "words, keeping the words that tell your images apart."),
     )),
     Section("Two drives at once", listOf(
-        Block.P("Settings - Two drives at once adds Mass Storage 2, so the PC sees two drives together - for example a " +
-            "Windows ISO as CD-ROM on Mass Storage 1 and a writable drive with SSD or RAID drivers on Mass Storage 2 " +
+        Block.P("Settings - Two drives at once adds Drive 2, so the PC sees two drives together - for example a " +
+            "Windows ISO as CD-ROM on Drive 1 and a writable drive with SSD or RAID drivers on Drive 2 " +
             "for \"Load driver\" in Windows setup. Off by default."),
         Block.Rows(listOf(
-            "Choosing the drive" to "With the option on, the host menu shows Mass Storage 1 and Mass Storage 2 above the " +
+            "Choosing the drive" to "With the option on, the host menu shows Drive 1 and Drive 2 above the " +
                 "modes. Each drive has its own mode (Read-only, Writable or CD-ROM) and name on the PC.",
             "When it is added" to "The kernel can add a drive only while the phone is not in mass storage mode, so " +
-                "Mass Storage 2 appears the next time you host with nothing hosted. Until it gets an image the PC shows " +
+                "Drive 2 appears the next time you host with nothing hosted. Until it gets an image the PC shows " +
                 "it as an empty removable drive.",
             "Eject" to "Ejecting one drive empties only that one; the other stays on the PC without reconnecting. " +
                 "Ejecting the last one puts the USB mode back. The notification and the tile eject both.",
@@ -317,7 +321,7 @@ private val sections = listOf(
         Block.P("For checking from a terminal (Termux or adb shell). Paths are for most Qualcomm phones."),
         Block.Cmd("Show the hosted image", "su -c '/system/bin/cat /config/usb_gadget/g1/functions/mass_storage.0/lun.0/file'"),
         Block.Cmd("Show the drive name the PC sees", "su -c '/system/bin/cat /config/usb_gadget/g1/functions/mass_storage.0/lun.0/inquiry_string'"),
-        Block.Cmd("Show the image on Mass Storage 2", "su -c '/system/bin/cat /config/usb_gadget/g1/functions/mass_storage.0/lun.1/file'"),
+        Block.Cmd("Show the image on Drive 2", "su -c '/system/bin/cat /config/usb_gadget/g1/functions/mass_storage.0/lun.1/file'"),
         Block.Cmd("Show the USB speed the phone offers", "su -c '/system/bin/cat /config/usb_gadget/g1/max_speed'"),
         Block.Cmd("Is Fast writes on? (1 = on)", "su -c '/system/bin/cat /config/usb_gadget/g1/functions/mass_storage.0/lun.0/nofua'"),
         Block.Cmd("Does the kernel have forced_eject?", "su -c '/system/bin/ls -l /config/usb_gadget/g1/functions/mass_storage.0/lun.0/forced_eject'"),
@@ -336,7 +340,7 @@ fun HelpScreen(onBack: () -> Unit) {
         floatingActionButton = {
             if (showTop) SmallFloatingActionButton(
                 onClick = { scope.launch { list.animateScrollToItem(0) } },
-                containerColor = AppBarBlue, contentColor = Color.White,
+                containerColor = Accent, contentColor = OnAccent,
             ) { Icon(Icons.Filled.KeyboardArrowUp, "Back to top") }
         },
     ) { pad ->
