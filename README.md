@@ -18,10 +18,11 @@ Kotlin and Jetpack Compose. No code or graphics from DriveDroid are used.
 ## Screenshots
 
 <p align="center">
-  <img src="assets/screen-main.png" alt="Image list" width="24%">
-  <img src="assets/screen-host.png" alt="Host menu" width="24%">
-  <img src="assets/screen-status.png" alt="Status" width="24%">
-  <img src="assets/screen-create.png" alt="Create image" width="24%">
+  <img src="assets/screen-main.png" alt="Image list" width="19%">
+  <img src="assets/screen-menu.png" alt="Side menu" width="19%">
+  <img src="assets/screen-host.png" alt="Host menu" width="19%">
+  <img src="assets/screen-status.png" alt="Status" width="19%">
+  <img src="assets/screen-create.png" alt="Create image" width="19%">
 </p>
 
 ## Features
@@ -29,24 +30,33 @@ Kotlin and Jetpack Compose. No code or graphics from DriveDroid are used.
 **Hosting**
 - Three modes: **Read-only USB** (the safe default, boots hybrid ISOs and Rufus-written images), **Writable USB**
   (for Rufus, Ventoy or your own files) and **CD-ROM** (real ISO 9660/UDF images)
+- **Two drives at once** (optional): for example a Windows ISO as CD-ROM on Drive 1 and a writable driver drive
+  on Drive 2 for "Load driver" in Windows setup; each drive is ejected on its own
 - Swap images without leaving USB mode; the PC shows the image name as the drive name, for example
   "PhoneDrv Kali Live USB Device"
 - Eject from the app, the notification or a Quick Settings tile - also when the PC locks the drive
   (`forced_eject` on kernels that have it, a short re-connect on others)
 - Puts the USB mode back to what it was before hosting, so adb keeps working
+- Optional extras, each off by default: fast writes for Writable USB (`nofua`) and a USB speed setting
+  (for example USB 2.0 for a poor cable); options the kernel lacks are greyed out with the reason
+- Home screen shortcuts that host an image in a chosen mode with one tap
 - Live status read straight from the kernel: what is hosted, whether the PC really sees it, link speed, and a
   clear message for a charge-only cable or a link that keeps dropping
 
 **Images**
 - Shows what is inside every file: hybrid or plain ISO, GPT/MBR disk and its file systems, Ventoy disk, blank
-  image, fixed VHD, compressed archives that must be unpacked first, and more
+  image, fixed VHD, compressed archives, and more
 - Tells Windows, Linux and data images apart from their drive label and top folders, with a colour and a word
   in the list
 - Creates fully allocated images: blank (for Rufus or Ventoy), with an empty GPT or MBR partition to format on the
   PC (for example NTFS), or ready to use with exFAT or FAT32 - labels in any language on exFAT, with a progress bar
 - Verifies an image against the official `SHA256SUMS` next to it (also after renaming), or calculates
   SHA-256, SHA-1, MD5 and SHA-512
-- Rename, grow and delete images
+- Unpacks gzip, xz, bzip2, zstd and ZIP files into an image by itself - no tools needed on the phone - with
+  the free space checked first, a progress bar and Cancel
+- Sort the list by name, size or date and filter it by Windows, Linux or data
+- Rename, grow and delete images; growing can keep the files or start over with a new, empty file system over
+  the whole size
 
 **Privacy**
 - No internet permission, no ads, no tracking, no accounts. Everything stays on the phone.
@@ -75,10 +85,14 @@ the first try and suggests Read-only USB, which boots hybrid ISOs (most Linux IS
 
 The Help screen in the app explains every mode, message and option.
 
+PhoneDrive never checks for updates by itself (it has no internet permission): "Check for new release" in the side menu
+opens the latest release page in your browser, or let [Obtainium](https://github.com/ImranR98/Obtainium) watch
+this repository for you.
+
 ## How it works
 
 PhoneDrive writes the image path and the `ro`/`cdrom` flags to the mass storage LUN in
-`/config/usb_gadget/*/functions/mass_storage.*/lun.0`, then sets `sys.usb.config=mass_storage` so the
+`/config/usb_gadget/*/functions/mass_storage.*/lun.0` (and `lun.1` for the second drive), then sets `sys.usb.config=mass_storage` so the
 vendor USB stack adds the drive to the USB configuration (adb stays available). Eject clears the LUN (first with
 `lun.0/forced_eject` when the kernel has it) and restores the previous `sys.usb.config`.
 
