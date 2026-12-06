@@ -75,6 +75,8 @@ private val Pink = Color(0xFFF48FB1)
 fun PhoneDriveDrawer(usb: UsbState?, items: List<DrawerItem>, current: String) {
     ModalDrawerSheet(
         drawerContainerColor = Color(0xFF0F1312),
+        // The container is not a theme colour, so the content colour must be given (else text turns black).
+        drawerContentColor = MaterialTheme.colorScheme.onSurface,
         drawerShape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
         modifier = Modifier.width(300.dp),
     ) {
@@ -151,7 +153,8 @@ private fun DrawerHeader(usb: UsbState?) {
                 }
                 Spacer(Modifier.width(14.dp))
                 Column {
-                    Text("PhoneDrive", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text("PhoneDrive", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                        color = Color.White)
                     Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFF8FB7BC))
                 }
