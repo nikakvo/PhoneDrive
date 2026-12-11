@@ -36,22 +36,12 @@ data class Expected(
 
 object Images {
 
-    private const val JOB = "/data/local/tmp/phonedrive.job"
+    private val JOB: String get() = RootTmp.job
 
     /** Lists the regular, non-hidden files in [userDir], sorted by name. */
     suspend fun list(userDir: String): Result<List<ImageFile>> {
         val d = Paths.toRoot(userDir)
-        val r = RootShell.run(
-            """
-            D=${q(d)}
-            [ -d "${'$'}D" ] || exit 2
-            for f in "${'$'}D"/*; do
-              [ -f "${'$'}f" ] || continue
-              stat -c '%s|%Y|%n' "${'$'}f"
-            done
-            exit 0
-            """.trimIndent()
-        )
+        val r = RootShell.run(ListScript.files(d))
         if (r.code == 2) return Result.failure(Exception("The images folder does not exist: $userDir"))
         if (!r.ok) return Result.failure(Exception(r.errorText.ifEmpty { "Could not read the images folder." }))
         val list = r.out.mapNotNull { line ->
@@ -118,7 +108,7 @@ object Images {
         else Result.failure(Exception(r.errorText.ifEmpty { "Creating the image failed (code ${r.code})." }))
     }
 
-    private const val FS_TMP = "/data/local/tmp/phonedrive-fs.tmp"
+    private val FS_TMP: String get() = RootTmp.fs
 
     private const val STEP_RESERVE = "Reserving the space"
     private const val STEP_MAKE = "Making the file system"
@@ -231,7 +221,7 @@ object Images {
         val result: Result<Unit> = run {
             step(STEP_MAKE)
             if (!RootShell.run("rm -f $t; truncate -s ${part * FsLayout.SECTOR} $t").ok)
-                return@run fail("Could not make the temporary file in /data/local/tmp.")
+                return@run fail("Could not make the temporary file in the app's cache folder.")
             val headSectors: Long
             if (fs == FsLayout.Fs.FAT32) {
                 val layout = runCatching {
@@ -372,9 +362,10 @@ object Images {
 
     suspend fun cancelJob() = RootShell.cancel(JOB)
 
-    /** Reads a small text file (max 1 MB). */
-    suspend fun readText(rootPath: String): String =
+    /** Reads a small text file (max 1 MB). Root by default, a plain map in the JVM tests. */
+    internal var readText: suspend (String) -> String = { rootPath ->
         RootShell.run("head -c 1048576 ${q(rootPath)}").out.joinToString("\n")
+    }
 
     private val gnuLine = Regex("^([0-9a-fA-F]{32,128})\\s+\\*?(.+)$")
     private val bsdLine = Regex("^(?:SHA256|SHA1|MD5|SHA512)\\s*\\((.+)\\)\\s*=\\s*([0-9a-fA-F]{32,128})$")
@@ -430,7 +421,7 @@ object Images {
     /** Lists sub-folders of [userDir] for the folder picker. */
     suspend fun subDirs(userDir: String): List<String> {
         val d = Paths.toRoot(userDir)
-        val r = RootShell.run("for f in ${q(d)}/*; do [ -d \"\$f\" ] && echo \"\${f##*/}\"; done; exit 0")
+        val r = RootShell.run(ListScript.dirs(d))
         return r.out.filter { it.isNotBlank() && !it.startsWith(".") }.sortedBy { it.lowercase() }
     }
 }

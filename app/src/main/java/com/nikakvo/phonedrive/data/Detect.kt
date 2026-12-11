@@ -28,7 +28,7 @@ data class Content(
     val family: Family = Family.NONE,
     /** GPT/MBR disks: partitions found (only the first two entries are read, so 0, 1 or 2). */
     val partitions: Int = 0,
-    /** Byte offset of the first partition (0 for a volume without a partition table). */
+    /** Byte offset of the partition of fileSystems[0], else of the first one (0 for a volume without a partition table). */
     val partStart: Long = 0,
     /** Compressed file PhoneDrive can unpack (null for 7-Zip and everything else). */
     val packed: Packed? = null,
@@ -53,8 +53,11 @@ object Detect {
 
     fun isChecksumFile(name: String) = checksumName.matches(name)
 
+    /** Byte ranges reader used by [detect]: root by default, a plain file reader in the JVM tests. */
+    internal var read: suspend (String, List<Triple<String, Long, Int>>) -> Map<String, ByteArray> = ::rootRead
+
     /** Reads byte ranges of [path] as hex, one "key=hex" line per range. Offsets are computed in Kotlin. */
-    private suspend fun read(path: String, ranges: List<Triple<String, Long, Int>>): Map<String, ByteArray> {
+    private suspend fun rootRead(path: String, ranges: List<Triple<String, Long, Int>>): Map<String, ByteArray> {
         if (ranges.isEmpty()) return emptyMap()
         val cmd = buildString {
             append("F=").append(q(path)).append('\n')
@@ -218,9 +221,7 @@ object Detect {
             }
         }
         if (starts.isNotEmpty()) {
-            val ranges = starts.filter { it + 1082 <= img.size }.flatMapIndexed { i, off ->
-                listOf(Triple("b$i", off, 120), Triple("e$i", off + 1080, 2))
-            }
+            val ranges = PartitionReads.ranges(starts, img.size)
             val b = read(img.rootPath, ranges)
             val fss = starts.indices.mapNotNull { fsOf(b["b$it"], b["e$it"]) }
             // A file system bigger than its partition: the PC sees it as RAW (unreadable).
@@ -240,7 +241,7 @@ object Detect {
                 else -> name
             }
             val family = familyOf(img, starts.indices.mapNotNull { i -> b["b$i"]?.let { starts[i] to it } }, fss)
-            return Content(kind, what + if (tooBig) TOO_BIG else "", fss, family, starts.size, starts[0])
+            return Content(kind, what + if (tooBig) TOO_BIG else "", fss, family, starts.size, PartitionReads.fsStart(starts) { fsOf(b["b$it"], b["e$it"]) != null })
         }
         if (hasGpt) return Content(Kind.GPT_DISK, "GPT disk")
         if (hasMbr) return Content(Kind.MBR_DISK, "MBR disk")
