@@ -32,6 +32,8 @@ Kotlin and Jetpack Compose. No code or graphics from DriveDroid are used.
   (for Rufus, Ventoy or your own files) and **CD-ROM** (real ISO 9660/UDF images)
 - **Two drives at once** (optional): for example a Windows ISO as CD-ROM on Drive 1 and a writable driver drive
   on Drive 2 for "Load driver" in Windows setup; each drive is ejected on its own
+- **Boot key**: the phone is also a USB keyboard and presses the boot menu or BIOS key when the PC starts (F12, Esc,
+  F11... by brand), for a PC that is running or off; with a key pad for arrows, Enter and every function key
 - Swap images without leaving USB mode; the PC shows the image name as the drive name, for example
   "PhoneDrv Kali Live USB Device"
 - Eject from the app, the notification or a Quick Settings tile - also when the PC locks the drive
@@ -66,6 +68,8 @@ Kotlin and Jetpack Compose. No code or graphics from DriveDroid are used.
 - Root: SukiSU, KernelSU, Magisk or another root solution
 - A kernel with USB mass storage in configfs (`CONFIG_USB_CONFIGFS_MASS_STORAGE`) - most phones have it
 - Android 10 or newer
+- For Boot key: a kernel with the USB keyboard function (`CONFIG_USB_CONFIGFS_F_HID`, in every current GKI kernel), and
+  Fast Boot turned off in the PC's BIOS
 - A USB data cable (a USB 3 cable and port make copying much faster)
 
 Developed and tested on a Poco F6 Pro (HyperOS, Android 16, Qualcomm). Other phones with a configfs USB gadget
@@ -95,6 +99,9 @@ PhoneDrive writes the image path and the `ro`/`cdrom` flags to the mass storage 
 `/config/usb_gadget/*/functions/mass_storage.*/lun.0` (and `lun.1` for the second drive), then sets `sys.usb.config=mass_storage` so the
 vendor USB stack adds the drive to the USB configuration (adb stays available). Eject clears the LUN (first with
 `lun.0/forced_eject` when the kernel has it) and restores the previous `sys.usb.config`.
+
+Boot key adds a second function, `functions/hid.phonedrive` (a standard boot keyboard), next to mass storage and writes
+key reports to `/dev/hidgN`. It is removed before every change of the USB mode.
 
 ## Building
 

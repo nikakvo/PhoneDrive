@@ -62,7 +62,7 @@ private val sections = listOf(
                 "from it in the BIOS/UEFI boot menu or just open its files in the operating system."
         ),
         Block.P("PhoneDrive has no internet permission, no ads and no tracking. It never goes online."),
-        Block.P("The menu button at the top left opens the side menu: Status, Create image, Images folder, Settings, " +
+        Block.P("The menu button at the top left opens the side menu: Status, Boot key, Create image, Images folder, Settings, " +
             "Help, About and Check for new release (opens the latest release page in your browser)."),
     )),
     Section("What you need", listOf(
@@ -156,6 +156,40 @@ private val sections = listOf(
                 "the other drive has finished.",
         )),
     )),
+    Section("Boot key: the phone as a keyboard", listOf(
+        Block.P("To start from the phone, a PC needs its boot menu, and that opens with a key (F12, Esc, F11...) in the " +
+            "first seconds after power on. With Boot key the phone is a USB drive and a USB keyboard at the same time and " +
+            "presses that key for you. It works with a running PC and with one that is off, also when nothing on its " +
+            "disk starts any more."),
+        Block.P(
+            "1. Host the ISO or image to start from.\n" +
+                "2. Open Boot key in the side menu and choose the brand of the PC.\n" +
+                "3. Tap BOOT MENU (or BIOS SETUP). The drive re-connects for about a second.\n" +
+                "4. Restart the PC, or turn it on. PhoneDrive waits up to 30 minutes for it and then presses the key for " +
+                "10 to 20 seconds.\n" +
+                "5. In the boot menu choose the drive that starts with PhoneDrv - with the PC's keyboard or the key pad on the phone."
+        ),
+        Block.Rows(listOf(
+            "Fast Boot must be off" to "With Fast Boot (Ultra Fast Boot) on, many PCs ignore every USB keyboard at start. " +
+                "Turn it off once in the BIOS, with the PC's own keyboard.",
+            "The boot menu does not open" to "It may be turned off in the BIOS. Use BIOS SETUP and look for an option such as " +
+                "\"F12 Boot Menu\" (Acer), or put the USB drive first in the boot order there. PhoneDrive cannot see the PC's " +
+                "screen, so it cannot know which menu opened.",
+            "Without a key, from Windows" to "Hold Shift and click Restart, then \"Use a device\" (boot menu), or Troubleshoot - " +
+                "Advanced options - UEFI Firmware Settings (BIOS).",
+            "Keys by brand" to "They come from the makers' support pages where these name them, but models differ. " +
+                "PhoneDrive was tested with an Acer laptop. HP (Esc, then a second key) and ASUS laptops (key held down) " +
+                "need their own way of pressing, made after the makers' instructions and not tested on a real one.",
+            "Press now" to "PRESS ... NOW skips the waiting. Use it when PhoneDrive still says \"Restart the PC now\" although " +
+                "the PC is already starting.",
+            "Key pad" to "Any key for a brand that is not in the list, arrows and Enter for menus, Space for \"Press any key to boot " +
+                "from CD or DVD\" and Ctrl+Alt+Del to restart a PC that hangs at a start screen. Keys also go to a " +
+                "running Windows.",
+            "The keyboard stays connected" to "Until you eject the image. Taking it away re-connects the drive for about a " +
+                "second, which can break a system that is just starting from the phone, so PhoneDrive never does it by itself.",
+            "Microsoft Surface" to "Opens these menus with its volume buttons, so a keyboard cannot do it.",
+        )),
+    )),
     Section("Creating images", listOf(
         Block.P("Tap + to create a new image. The full size is reserved on the phone right away. Choose a file system " +
             "and a partition table - every pair works."),
@@ -183,7 +217,7 @@ private val sections = listOf(
                 "firmware expect a partition table - if something does not work with such a drive, use GPT or MBR.",
         )),
         Block.Rows(listOf(
-            "Drive label" to "At most 11 characters - the file systems have room for no more. exFAT takes any letters, " +
+            "Drive label" to "At most 11 characters - the file systems have room for no more. With GPT the partition gets the same name. exFAT takes any letters, " +
                 "also Cyrillic, but none of \" * / : < > ? \\ |. FAT32 takes only A-Z, 0-9, spaces, _ and -, and the " +
                 "PC shows it in capitals. NTFS, formatted on the PC, allows up to 32 characters.",
         )),
@@ -311,6 +345,7 @@ private val sections = listOf(
             "Fast writes" to "lun.N/nofua - in every current kernel.",
             "Two drives at once" to "More than one LUN in mass_storage - standard in every kernel.",
             "USB speed" to "The gadget's max_speed setting - in every current kernel (configfs).",
+            "Boot key" to "USB keyboard function (CONFIG_USB_CONFIGFS_F_HID) - in every current GKI kernel.",
             "Eject while the PC locks the drive" to "forced_eject (Linux 6.0 and newer, or backported). Without it " +
                 "PhoneDrive reconnects the drive for a moment instead.",
             "CD-ROM images bigger than 2.3 GB" to "A kernel patch that is not in standard Linux. Without it, host big ISOs " +
@@ -322,6 +357,7 @@ private val sections = listOf(
         Block.Cmd("Show the hosted image", "su -c '/system/bin/cat /config/usb_gadget/g1/functions/mass_storage.0/lun.0/file'"),
         Block.Cmd("Show the drive name the PC sees", "su -c '/system/bin/cat /config/usb_gadget/g1/functions/mass_storage.0/lun.0/inquiry_string'"),
         Block.Cmd("Show the image on Drive 2", "su -c '/system/bin/cat /config/usb_gadget/g1/functions/mass_storage.0/lun.1/file'"),
+        Block.Cmd("Is the keyboard connected? (hid.phonedrive in the list)", "su -c '/system/bin/ls /config/usb_gadget/g1/configs/b.1'"),
         Block.Cmd("Show the USB speed the phone offers", "su -c '/system/bin/cat /config/usb_gadget/g1/max_speed'"),
         Block.Cmd("Is Fast writes on? (1 = on)", "su -c '/system/bin/cat /config/usb_gadget/g1/functions/mass_storage.0/lun.0/nofua'"),
         Block.Cmd("Does the kernel have forced_eject?", "su -c '/system/bin/ls -l /config/usb_gadget/g1/functions/mass_storage.0/lun.0/forced_eject'"),
