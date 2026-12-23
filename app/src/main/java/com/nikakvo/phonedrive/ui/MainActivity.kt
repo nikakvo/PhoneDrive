@@ -24,6 +24,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import com.nikakvo.phonedrive.ui.screens.AboutScreen
+import com.nikakvo.phonedrive.ui.screens.BootKeyScreen
 import com.nikakvo.phonedrive.ui.screens.BusyDialog
 import com.nikakvo.phonedrive.ui.screens.LocalSnackbar
 import com.nikakvo.phonedrive.ui.screens.CreateImageScreen
@@ -36,7 +37,7 @@ import com.nikakvo.phonedrive.ui.theme.PhoneDriveTheme
 import com.nikakvo.phonedrive.usb.UsbMonitor
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-enum class Screen { MAIN, STATUS, CREATE, SETTINGS, HELP, ABOUT }
+enum class Screen { MAIN, STATUS, CREATE, SETTINGS, HELP, ABOUT, BOOTKEY }
 
 class MainActivity : ComponentActivity() {
 
@@ -63,7 +64,7 @@ class MainActivity : ComponentActivity() {
                 val startup by vm.startup.collectAsStateWithLifecycle()
                 // Always opens on the main list (no remembering of the last screen across launches).
                 var screen by rememberSaveable { mutableStateOf(Screen.MAIN) }
-                // Help can be opened from the main screen and from Settings: Back returns to where it came from.
+                // Help can be opened from the main screen, Settings and Boot key: Back returns to where it came from.
                 var helpFrom by rememberSaveable { mutableStateOf(Screen.MAIN) }
                 // A tapped "Host <image>" shortcut always shows the main screen with the result.
                 val taps by vm.shortcutTaps.collectAsStateWithLifecycle()
@@ -97,7 +98,8 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalSnackbar provides snackbar) {
                     when (screen) {
                         Screen.MAIN -> MainScreen(vm, go)
-                        Screen.STATUS -> StatusScreen(vm, back)
+                        Screen.STATUS -> StatusScreen(vm, go, back)
+                        Screen.BOOTKEY -> BootKeyScreen(vm, go, back)
                         Screen.CREATE -> CreateImageScreen(vm, back)
                         Screen.SETTINGS -> SettingsScreen(vm, go, back)
                         Screen.HELP -> HelpScreen(back)

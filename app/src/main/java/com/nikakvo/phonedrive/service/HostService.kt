@@ -18,7 +18,9 @@ import com.nikakvo.phonedrive.R
 import com.nikakvo.phonedrive.data.Paths
 import com.nikakvo.phonedrive.ui.MainActivity
 import com.nikakvo.phonedrive.ui.speedLabel
+import com.nikakvo.phonedrive.usb.BootKey
 import com.nikakvo.phonedrive.usb.HostController
+import com.nikakvo.phonedrive.usb.KeyPhase
 import com.nikakvo.phonedrive.usb.Link
 import com.nikakvo.phonedrive.usb.UsbMonitor
 import com.nikakvo.phonedrive.ui.linkReason
@@ -41,6 +43,7 @@ class HostService : LifecycleService() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var watcher: Job? = null
     private var prefWatcher: Job? = null
+    private var keyWatcher: Job? = null
     private var started = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -66,6 +69,14 @@ class HostService : LifecycleService() {
                 updateWakeLock(UsbMonitor.state.value?.loaded == true)
             }
         }
+        // The boot key waits for the PC, perhaps with the screen off: keep the CPU running and say so.
+        if (keyWatcher == null) keyWatcher = lifecycleScope.launch {
+            BootKey.session.drop(1).collect {
+                val s = UsbMonitor.state.value
+                updateWakeLock(s?.loaded == true)
+                if (s?.loaded == true) notify(buildNotification(s))
+            }
+        }
         return START_NOT_STICKY
     }
 
@@ -79,6 +90,9 @@ class HostService : LifecycleService() {
                 emptyCount = 0
                 updateWakeLock(true)
                 notify(buildNotification(s))
+                // Another app or the user switched the USB mode while the keyboard was there: the phone's USB
+                // service cannot sort that out until the keyboard is gone.
+                if (s.keyboard && s.usbConfig.isNotEmpty() && !s.usbConfig.contains("mass_storage")) BootKey.remove()
             } else {
                 // Give a fresh host a moment to show up before deciding there is nothing to watch.
                 emptyCount++
@@ -93,7 +107,7 @@ class HostService : LifecycleService() {
 
     @SuppressLint("WakelockTimeout")
     private suspend fun updateWakeLock(hosting: Boolean) {
-        val want = hosting && PhoneDriveApp.prefs.current().keepAwake
+        val want = hosting && (BootKey.session.value.active || PhoneDriveApp.prefs.current().keepAwake)
         if (want && wakeLock == null) {
             wakeLock = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PhoneDrive:hosting")
@@ -123,8 +137,15 @@ class HostService : LifecycleService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val title = if (s?.loaded == true) "Hosting ${s.names}" else "PhoneDrive"
+        val key = when (BootKey.session.value.phase) {
+            KeyPhase.WAIT_RESTART -> "Boot key: restart the PC now"
+            KeyPhase.WAIT_START -> "Boot key: waiting for the PC to start"
+            KeyPhase.SENDING -> "Boot key: pressing ${BootKey.session.value.plan?.label}"
+            else -> null
+        }
         val text = when {
             error != null -> error
+            s?.loaded == true && key != null -> key
             s == null || !s.loaded -> "Preparing..."
             !s.linked -> "${modes(s)} - not visible to the PC (USB mode not switched)"
             else -> "${modes(s)} - " + when (s.link) {

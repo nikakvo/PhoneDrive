@@ -18,9 +18,14 @@ import com.nikakvo.phonedrive.data.Unpack
 import com.nikakvo.phonedrive.data.UnpackPlan
 import com.nikakvo.phonedrive.data.Settings
 import com.nikakvo.phonedrive.root.RootShell
+import com.nikakvo.phonedrive.usb.BootKey
+import com.nikakvo.phonedrive.usb.BootTarget
+import com.nikakvo.phonedrive.usb.Brand
 import com.nikakvo.phonedrive.usb.Gadget
 import com.nikakvo.phonedrive.usb.HostController
 import com.nikakvo.phonedrive.usb.HostMode
+import com.nikakvo.phonedrive.usb.Key
+import com.nikakvo.phonedrive.usb.KeySession
 import com.nikakvo.phonedrive.usb.UsbMonitor
 import com.nikakvo.phonedrive.usb.UsbState
 import kotlinx.coroutines.channels.Channel
@@ -77,6 +82,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _hasMaxSpeed = MutableStateFlow(true)
     val hasMaxSpeed = _hasMaxSpeed.asStateFlow()
 
+    private val _hasKeyboard = MutableStateFlow(true)
+    val hasKeyboard = _hasKeyboard.asStateFlow()
+
     /** Detected content per image (key: root path). Cached by path + size + mtime. */
     private val _contents = MutableStateFlow<Map<String, Content>>(emptyMap())
     val contents = _contents.asStateFlow()
@@ -118,6 +126,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _hasCdrom.value = paths.hasCdrom
             _hasNofua.value = paths.hasNofua
             _hasMaxSpeed.value = paths.hasMaxSpeed
+            _hasKeyboard.value = paths.hasKeyboard
             kernelFlow.value = Gadget.kernel()
             _startup.value = Startup.READY
             runShortcut()
@@ -393,6 +402,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setSortBy(v: SortBy) { viewModelScope.launch { prefs.setSortBy(v) } }
     fun setTwoDrives(v: Boolean) { viewModelScope.launch { prefs.setTwoDrives(v) } }
     fun setUsbSpeed(v: String) { viewModelScope.launch { prefs.setUsbSpeed(v) } }
+
+    // Boot key: the phone as a USB keyboard.
+    val keySession: StateFlow<KeySession> = BootKey.session
+    fun setBootBrand(v: Brand) { viewModelScope.launch { prefs.setBootBrand(v.name) } }
+    fun bootKey(brand: Brand, target: BootTarget, now: Boolean = false) {
+        viewModelScope.launch { BootKey.start(target, brand.plan(target), now).onFailure { say(it.message) } }
+    }
+    /** Does not wait for the PC any longer: presses the keys of the running boot key right away. */
+    fun bootKeyNow() {
+        val s = BootKey.session.value
+        val target = s.target ?: return
+        val plan = s.plan ?: return
+        viewModelScope.launch { BootKey.start(target, plan, now = true).onFailure { say(it.message) } }
+    }
+    fun stopBootKey() { viewModelScope.launch { BootKey.stop() } }
+    fun connectKeyboard() { viewModelScope.launch { BootKey.connect().onFailure { say(it.message) } } }
+    fun removeKeyboard() { viewModelScope.launch { BootKey.remove().onFailure { say(it.message) } } }
+    fun pressKey(key: Key) { viewModelScope.launch { BootKey.press(key).onFailure { say(it.message) } } }
 
     fun shortcutsSupported() = Shortcuts.supported(getApplication())
 

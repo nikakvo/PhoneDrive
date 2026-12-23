@@ -197,6 +197,7 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
                     hasFolder = settings.imageDir.isNotEmpty(),
                     onImages = { close {} },
                     onStatus = { close { go(Screen.STATUS) } },
+                    onBootKey = { close { go(Screen.BOOTKEY) } },
                     onCreate = { close { go(Screen.CREATE) } },
                     onFolder = { close { picking = true } },
                     onSettings = { close { go(Screen.SETTINGS) } },

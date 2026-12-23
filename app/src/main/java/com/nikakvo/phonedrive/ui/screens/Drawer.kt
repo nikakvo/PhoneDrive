@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.AddBox
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SnippetFolder
@@ -120,11 +121,12 @@ fun PhoneDriveDrawer(usb: UsbState?, items: List<DrawerItem>, current: String) {
 /** The menu's items with their colours, built by the main screen. */
 fun drawerItems(
     hasFolder: Boolean,
-    onImages: () -> Unit, onStatus: () -> Unit, onCreate: () -> Unit, onFolder: () -> Unit,
+    onImages: () -> Unit, onStatus: () -> Unit, onBootKey: () -> Unit, onCreate: () -> Unit, onFolder: () -> Unit,
     onSettings: () -> Unit, onHelp: () -> Unit, onAbout: () -> Unit, onRelease: () -> Unit,
 ): List<DrawerItem> = buildList {
     add(DrawerItem("Images", Icons.AutoMirrored.Outlined.ViewList, Accent, onImages))
     add(DrawerItem("Status", Icons.Outlined.Usb, Ok, onStatus))
+    add(DrawerItem("Boot key", Icons.Outlined.Keyboard, Accent, onBootKey))
     if (hasFolder) add(DrawerItem("Create image", Icons.Outlined.AddBox, Warn, onCreate))
     add(DrawerItem("Images folder", Icons.Outlined.SnippetFolder, CdPurple, onFolder))
     add(DrawerItem("Settings", Icons.Outlined.Settings, WindowsBlue, onSettings))
