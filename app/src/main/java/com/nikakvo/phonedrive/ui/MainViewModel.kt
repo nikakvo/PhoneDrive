@@ -403,6 +403,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setTwoDrives(v: Boolean) { viewModelScope.launch { prefs.setTwoDrives(v) } }
     fun setUsbSpeed(v: String) { viewModelScope.launch { prefs.setUsbSpeed(v) } }
 
+    /** Boot menu / BIOS setup shown on the main screen in place of the list, null = the list (always at the start). */
+    private val _bootPage = MutableStateFlow<BootTarget?>(null)
+    val bootPage = _bootPage.asStateFlow()
+    fun setBootPage(v: BootTarget?) { _bootPage.value = v }
+
     // Boot key: the phone as a USB keyboard.
     val keySession: StateFlow<KeySession> = BootKey.session
     fun setBootBrand(v: Brand) { viewModelScope.launch { prefs.setBootBrand(v.name) } }
@@ -441,6 +446,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun onShortcut(intent: android.content.Intent?) {
         if (intent?.action != Shortcuts.ACTION_HOST) return
         _shortcutTaps.value += 1
+        _bootPage.value = null
         pendingShortcut = intent
         if (_startup.value == Startup.READY) runShortcut()
     }

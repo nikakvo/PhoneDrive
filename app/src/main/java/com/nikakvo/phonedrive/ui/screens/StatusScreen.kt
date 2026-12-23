@@ -23,7 +23,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
@@ -36,7 +35,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nikakvo.phonedrive.data.Paths
 import com.nikakvo.phonedrive.ui.MainViewModel
-import com.nikakvo.phonedrive.ui.Screen
 import com.nikakvo.phonedrive.ui.isSuperSpeed
 import com.nikakvo.phonedrive.ui.speedLabel
 import com.nikakvo.phonedrive.ui.theme.Bad
@@ -51,7 +49,7 @@ import com.nikakvo.phonedrive.usb.Link
 import com.nikakvo.phonedrive.usb.UsbState
 
 @Composable
-fun StatusScreen(vm: MainViewModel, go: (Screen) -> Unit, onBack: () -> Unit) {
+fun StatusScreen(vm: MainViewModel, onBack: () -> Unit) {
     val usb by vm.usb.collectAsStateWithLifecycle()
     val images by vm.images.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -151,10 +149,9 @@ fun StatusScreen(vm: MainViewModel, go: (Screen) -> Unit, onBack: () -> Unit) {
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
-                        InfoLine("Keyboard for the boot menu (Boot key)", if (s.keyboard) "Connected" else "Not connected")
+                        InfoLine("Keyboard for the boot menu", if (s.keyboard) "Connected" else "Not connected")
                         InfoLine("USB mode", s.usbConfig.ifEmpty { "-" })
                         InfoLine("Controller", s.udc.ifEmpty { "not bound" })
-                        OutlinedButton(onClick = { go(Screen.BOOTKEY) }) { Text("BOOT KEY") }
                     }
                 }
             }

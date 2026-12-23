@@ -1,5 +1,6 @@
 package com.nikakvo.phonedrive.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -49,6 +50,8 @@ import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -135,6 +138,7 @@ import com.nikakvo.phonedrive.ui.theme.familyColor
 import com.nikakvo.phonedrive.ui.theme.TextSecondary
 import com.nikakvo.phonedrive.ui.theme.modeColor
 import com.nikakvo.phonedrive.ui.theme.Warn
+import com.nikakvo.phonedrive.usb.BootTarget
 import com.nikakvo.phonedrive.usb.CD_CAP_BYTES
 import com.nikakvo.phonedrive.usb.CD_MIN_BYTES
 import com.nikakvo.phonedrive.usb.HostMode
@@ -179,6 +183,10 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
     val contents by vm.contents.collectAsStateWithLifecycle()
     val cdCapped by vm.cdCapped.collectAsStateWithLifecycle()
     val filter by vm.filter.collectAsStateWithLifecycle()
+    val bootPage by vm.bootPage.collectAsStateWithLifecycle()
+    val keySession by vm.keySession.collectAsStateWithLifecycle()
+    // Back goes from Boot menu / BIOS setup to the list first.
+    BackHandler(enabled = bootPage != null) { vm.setBootPage(null) }
     var sortMenu by remember { mutableStateOf(false) }
     var dlg by remember { mutableStateOf<Dlg?>(null) }
     var picking by remember { mutableStateOf(false) }
@@ -195,9 +203,8 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
                 current = "Images",
                 items = drawerItems(
                     hasFolder = settings.imageDir.isNotEmpty(),
-                    onImages = { close {} },
+                    onImages = { close { vm.setBootPage(null) } },
                     onStatus = { close { go(Screen.STATUS) } },
-                    onBootKey = { close { go(Screen.BOOTKEY) } },
                     onCreate = { close { go(Screen.CREATE) } },
                     onFolder = { close { picking = true } },
                     onSettings = { close { go(Screen.SETTINGS) } },
@@ -230,8 +237,8 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
             })
         },
         floatingActionButton = {
-            // Creating needs a folder: no + until one is chosen.
-            if (settings.imageDir.isNotEmpty()) {
+            // Creating needs a folder: no + until one is chosen. Not over the key pad either.
+            if (settings.imageDir.isNotEmpty() && bootPage == null) {
                 FloatingActionButton(
                     onClick = { go(Screen.CREATE) }, containerColor = Accent, contentColor = OnAccent,
                     shape = RoundedCornerShape(20.dp),
@@ -249,10 +256,15 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
             val families = images.mapNotNull { img -> contents[img.rootPath]?.family?.let { img.rootPath to it } }.toMap()
             val present = FamilyFilter.entries.filter { f -> f != FamilyFilter.ALL && images.any { f.matches(families[it.rootPath]) } }
             val shown = ListView.apply(images, families, settings.sortBy, filter)
-            if (err == null && images.isNotEmpty() && (present.size > 1 || filter != FamilyFilter.ALL)) {
-                FilterRow(filter, listOf(FamilyFilter.ALL) + present, { f -> images.count { f.matches(families[it.rootPath]) } }, vm::setFilter)
+            if (err == null && images.isNotEmpty() && (present.size > 1 || filter != FamilyFilter.ALL || bootPage != null)) {
+                // With Boot menu or BIOS setup open no chip is selected; each one leads back to its list.
+                FilterRow(filter.takeIf { bootPage == null }, listOf(FamilyFilter.ALL) + present,
+                    { f -> images.count { f.matches(families[it.rootPath]) } }) { vm.setFilter(it); vm.setBootPage(null) }
             }
-            when {
+            BootRow(bootPage, keySession.target.takeIf { keySession.active }) { vm.setBootPage(if (it == bootPage) null else it) }
+            val page = bootPage
+            if (page != null) BootKeyPage(vm, page, onImages = { vm.setBootPage(null) }, onHelp = { go(Screen.HELP) })
+            else when {
                 !settings.loaded -> {}
                 settings.imageDir.isEmpty() -> EmptyState(
                     "Choose a folder for your images",
@@ -803,7 +815,7 @@ private fun ImageRow(
 /** One row of family filter chips with the number of images for each. */
 @Composable
 private fun FilterRow(
-    selected: FamilyFilter,
+    selected: FamilyFilter?,
     options: List<FamilyFilter>,
     count: (FamilyFilter) -> Int,
     onPick: (FamilyFilter) -> Unit,
@@ -833,6 +845,40 @@ private fun FilterRow(
                     borderColor = MaterialTheme.colorScheme.outlineVariant, selectedBorderColor = Accent,
                 ),
             )
+        }
+    }
+}
+
+/**
+ * Boot menu and BIOS setup, side by side under the family chips: each opens its page in place of the list, a second
+ * tap closes it. [active] has an amber dot while PhoneDrive waits for the PC or presses keys.
+ */
+@Composable
+private fun BootRow(selected: BootTarget?, active: BootTarget?, onPick: (BootTarget) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        BootTarget.entries.forEach { t ->
+            val on = t == selected
+            Row(
+                Modifier.weight(1f).clip(RoundedCornerShape(20.dp))
+                    .background(if (on) AccentSoft else Color.Transparent)
+                    .border(1.dp, if (on) Accent else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+                    .clickable { onPick(t) }.padding(vertical = 12.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(if (t == BootTarget.BOOT_MENU) Icons.Outlined.Keyboard else Icons.Outlined.Memory, null,
+                    tint = Accent, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(t.label, style = MaterialTheme.typography.labelLarge,
+                    color = if (on) OnAccentSoft else MaterialTheme.colorScheme.onSurface)
+                if (t == active) {
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(Warn))
+                }
+            }
         }
     }
 }

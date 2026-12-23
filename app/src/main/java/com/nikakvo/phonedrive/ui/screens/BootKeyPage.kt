@@ -21,18 +21,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,7 +42,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nikakvo.phonedrive.ui.MainViewModel
-import com.nikakvo.phonedrive.ui.Screen
 import com.nikakvo.phonedrive.ui.theme.Accent
 import com.nikakvo.phonedrive.ui.theme.Bad
 import com.nikakvo.phonedrive.ui.theme.Ok
@@ -61,9 +54,12 @@ import com.nikakvo.phonedrive.usb.KeyPhase
 import com.nikakvo.phonedrive.usb.KeySession
 import com.nikakvo.phonedrive.usb.UsbState
 
-/** Boot key: the phone is a USB keyboard and presses the boot menu or BIOS key when the PC starts. */
+/**
+ * Boot menu / BIOS setup on the main screen, in the place of the image list: the phone is a USB keyboard and presses
+ * the key for [target] when the PC starts. [onImages] goes back to the list, [onHelp] opens Help.
+ */
 @Composable
-fun BootKeyScreen(vm: MainViewModel, go: (Screen) -> Unit, onBack: () -> Unit) {
+fun BootKeyPage(vm: MainViewModel, target: BootTarget, onImages: () -> Unit, onHelp: () -> Unit) {
     val usb by vm.usb.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val session by vm.keySession.collectAsStateWithLifecycle()
@@ -73,86 +69,78 @@ fun BootKeyScreen(vm: MainViewModel, go: (Screen) -> Unit, onBack: () -> Unit) {
     val hosting = usb?.loaded == true && usb?.linked == true
     val connected = usb?.keyboard == true
 
-    Scaffold(
-        topBar = {
-            PdTopBar("Boot key", onBack = onBack, actions = {
-                IconButton(onClick = { go(Screen.HELP) }) { Icon(Icons.AutoMirrored.Filled.HelpOutline, "Help") }
-            })
-        },
-    ) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad)) {
-            Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                StateCard(usb, session, available, hosting, connected)
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        StateCard(usb, session, available, hosting, connected)
+        if (available && usb != null && !hosting) OutlinedButton(onClick = onImages, modifier = Modifier.fillMaxWidth()) {
+            Text("SHOW IMAGES")
+        }
 
-                if (session.active) {
-                    Button(
-                        onClick = vm::stopBootKey,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Bad, contentColor = Color.White),
-                    ) { Text("STOP") }
-                    if (session.phase == KeyPhase.WAIT_RESTART || session.phase == KeyPhase.WAIT_START) {
-                        OutlinedButton(onClick = vm::bootKeyNow, modifier = Modifier.fillMaxWidth()) {
-                            Text("PRESS ${session.plan?.label.orEmpty().uppercase()} NOW, DO NOT WAIT")
-                        }
-                    }
-                } else {
-                    Panel {
-                        Column(Modifier.fillMaxWidth().clickable { choosing = true }.padding(vertical = 4.dp)) {
-                            Text("Computer", style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(brand?.label ?: "Tap to choose the brand", style = MaterialTheme.typography.titleMedium,
-                                color = if (brand == null) Accent else MaterialTheme.colorScheme.onSurface)
-                        }
-                        val ready = available && hosting && brand != null
-                        BootTarget.entries.forEach { t ->
-                            Button(
-                                onClick = { brand?.let { vm.bootKey(it, t) } },
-                                enabled = ready,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent),
-                            ) { Text(t.label.uppercase() + (brand?.let { " (${it.plan(t).label})" } ?: "")) }
-                        }
-                        brand?.note?.let {
-                            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-
-                Panel {
-                    Text("Nothing opened?", style = MaterialTheme.typography.titleMedium)
-                    Text("Many PCs ignore every USB keyboard at start while Fast Boot is on in the BIOS. Open the BIOS once " +
-                        "with the PC's own keyboard, turn Fast Boot off and the boot menu on, then try again. If Windows " +
-                        "still starts, hold Shift and click Restart, then Troubleshoot, Advanced options, UEFI Firmware Settings.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-
-                Panel {
-                    Text("Key pad", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        if (connected) "Every tap goes to the PC at once, also to a running Windows. It stops the automatic " +
-                            "key presses. Use it to move in the boot menu or for a key that is not in the list."
-                        else "For moving in the boot menu, or for a key that is not in the list. Connect the keyboard first: " +
-                            "the drive re-connects for about a second.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (!connected) OutlinedButton(
-                        onClick = vm::connectKeyboard, enabled = available && hosting && !session.active,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text("CONNECT KEYBOARD") }
-                    KeyPad(enabled = connected && session.phase != KeyPhase.ADDING, onKey = vm::pressKey)
-                }
-
-                if (connected && !session.active) Panel {
-                    Text("The keyboard stays connected until you eject the image. Removing it now re-connects the drive for " +
-                        "about a second: do not do it while the PC starts or installs from the phone.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedButton(onClick = vm::removeKeyboard, modifier = Modifier.fillMaxWidth()) { Text("REMOVE KEYBOARD") }
+        if (session.active) {
+            Button(
+                onClick = vm::stopBootKey,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Bad, contentColor = Color.White),
+            ) { Text("STOP") }
+            if (session.phase == KeyPhase.WAIT_RESTART || session.phase == KeyPhase.WAIT_START) {
+                OutlinedButton(onClick = vm::bootKeyNow, modifier = Modifier.fillMaxWidth()) {
+                    Text("PRESS ${session.plan?.label.orEmpty().uppercase()} NOW, DO NOT WAIT")
                 }
             }
-            SnackbarHost(LocalSnackbar.current)
+        } else {
+            Panel {
+                Column(Modifier.fillMaxWidth().clickable { choosing = true }.padding(vertical = 4.dp)) {
+                    Text("Computer", style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(brand?.label ?: "Tap to choose the brand", style = MaterialTheme.typography.titleMedium,
+                        color = if (brand == null) Accent else MaterialTheme.colorScheme.onSurface)
+                }
+                Button(
+                    onClick = { brand?.let { vm.bootKey(it, target) } },
+                    enabled = available && hosting && brand != null,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent),
+                ) {
+                    Text("OPEN ${target.label.uppercase()}" + (brand?.let { " (${it.plan(target).label})" } ?: ""))
+                }
+                brand?.note?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+
+        Panel {
+            Text("Nothing opened?", style = MaterialTheme.typography.titleMedium)
+            Text("Many PCs ignore every USB keyboard at start while Fast Boot is on in the BIOS. Open the BIOS once " +
+                "with the PC's own keyboard, turn Fast Boot off and the boot menu on, then try again. If Windows " +
+                "still starts, hold Shift and click Restart, then Troubleshoot, Advanced options, UEFI Firmware Settings.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = onHelp) { Text("HELP") }
+        }
+
+        Panel {
+            Text("Key pad", style = MaterialTheme.typography.titleMedium)
+            Text(
+                if (connected) "Every tap goes to the PC at once, also to a running Windows. It stops the automatic " +
+                    "key presses. Use it to move in the boot menu or for a key that is not in the list."
+                else "For moving in the boot menu, or for a key that is not in the list. Connect the keyboard first: " +
+                    "the drive re-connects for about a second.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (!connected) OutlinedButton(
+                onClick = vm::connectKeyboard, enabled = available && hosting && !session.active,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("CONNECT KEYBOARD") }
+            KeyPad(enabled = connected && session.phase != KeyPhase.ADDING, onKey = vm::pressKey)
+        }
+
+        if (connected && !session.active) Panel {
+            Text("The keyboard stays connected until you eject the image. Removing it now re-connects the drive for " +
+                "about a second: do not do it while the PC starts or installs from the phone.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(onClick = vm::removeKeyboard, modifier = Modifier.fillMaxWidth()) { Text("REMOVE KEYBOARD") }
         }
     }
 
@@ -186,7 +174,7 @@ private fun StateCard(usb: UsbState?, s: KeySession, available: Boolean, hosting
         !available -> Triple("Not available", "This kernel has no USB keyboard support (CONFIG_USB_CONFIGFS_F_HID).", Bad)
         usb == null -> Triple("Reading USB state...", "", grey)
         !hosting -> Triple("Host an image first", "The PC should have something to start from: host an ISO or a bootable " +
-            "image on the main screen, then come back here.", Warn)
+            "image from the list, then come back here.", Warn)
         else -> when (s.phase) {
             KeyPhase.ADDING -> Triple("Connecting the keyboard...", "The drive re-connects for about a second.", Warn)
             KeyPhase.WAIT_RESTART -> Triple("Restart the PC now", "The PC is running. PhoneDrive presses ${s.plan?.label} " +

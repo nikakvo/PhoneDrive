@@ -62,7 +62,7 @@ private val sections = listOf(
                 "from it in the BIOS/UEFI boot menu or just open its files in the operating system."
         ),
         Block.P("PhoneDrive has no internet permission, no ads and no tracking. It never goes online."),
-        Block.P("The menu button at the top left opens the side menu: Status, Boot key, Create image, Images folder, Settings, " +
+        Block.P("The menu button at the top left opens the side menu: Status, Create image, Images folder, Settings, " +
             "Help, About and Check for new release (opens the latest release page in your browser)."),
     )),
     Section("What you need", listOf(
@@ -163,8 +163,8 @@ private val sections = listOf(
             "disk starts any more."),
         Block.P(
             "1. Host the ISO or image to start from.\n" +
-                "2. Open Boot key in the side menu and choose the brand of the PC.\n" +
-                "3. Tap BOOT MENU (or BIOS SETUP). The drive re-connects for about a second.\n" +
+                "2. Tap Boot menu or BIOS setup above the list and choose the brand of the PC.\n" +
+                "3. Tap OPEN BOOT MENU (or OPEN BIOS SETUP). The drive re-connects for about a second.\n" +
                 "4. Restart the PC, or turn it on. PhoneDrive waits up to 30 minutes for it and then presses the key for " +
                 "10 to 20 seconds.\n" +
                 "5. In the boot menu choose the drive that starts with PhoneDrv - with the PC's keyboard or the key pad on the phone."
@@ -172,7 +172,7 @@ private val sections = listOf(
         Block.Rows(listOf(
             "Fast Boot must be off" to "With Fast Boot (Ultra Fast Boot) on, many PCs ignore every USB keyboard at start. " +
                 "Turn it off once in the BIOS, with the PC's own keyboard.",
-            "The boot menu does not open" to "It may be turned off in the BIOS. Use BIOS SETUP and look for an option such as " +
+            "The boot menu does not open" to "It may be turned off in the BIOS. Use BIOS setup and look for an option such as " +
                 "\"F12 Boot Menu\" (Acer), or put the USB drive first in the boot order there. PhoneDrive cannot see the PC's " +
                 "screen, so it cannot know which menu opened.",
             "Without a key, from Windows" to "Hold Shift and click Restart, then \"Use a device\" (boot menu), or Troubleshoot - " +
@@ -180,6 +180,8 @@ private val sections = listOf(
             "Keys by brand" to "They come from the makers' support pages where these name them, but models differ. " +
                 "PhoneDrive was tested with an Acer laptop. HP (Esc, then a second key) and ASUS laptops (key held down) " +
                 "need their own way of pressing, made after the makers' instructions and not tested on a real one.",
+            "Back to the images" to "Tap All, Windows, Linux or Data, tap the open button again, or go back. PhoneDrive goes on " +
+                "waiting; a dot on the button shows it.",
             "Press now" to "PRESS ... NOW skips the waiting. Use it when PhoneDrive still says \"Restart the PC now\" although " +
                 "the PC is already starting.",
             "Key pad" to "Any key for a brand that is not in the list, arrows and Enter for menus, Space for \"Press any key to boot " +
