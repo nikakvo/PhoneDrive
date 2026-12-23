@@ -77,8 +77,6 @@ data class UsbState(
     val hasSecond get() = luns.any { it.index == 1 }
     /** File name(s) of what is hosted: "a.iso", or "a.iso + b.img" with two drives. */
     val names get() = drives.joinToString(" + ") { it.file.substringAfterLast('/') }
-    /** "a.iso (CD-ROM)", or "a.iso (CD-ROM) + b.img (Writable)". */
-    val namesWithModes get() = drives.joinToString(" + ") { "${it.file.substringAfterLast('/')} (${it.mode?.short})" }
     /** The image is loaded AND the phone is presenting the drive on the USB port. */
     val exposed get() = loaded && linked && udc.isNotEmpty()
     /**

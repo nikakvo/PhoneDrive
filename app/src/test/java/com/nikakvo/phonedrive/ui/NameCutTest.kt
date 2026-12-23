@@ -36,4 +36,24 @@ class NameCutTest {
         assertEquals("a…z", NameCut.middle("abcdefz", 3))
         assertEquals("a…z", NameCut.middle("abcdefz", 1))
     }
+
+    @Test fun joinKeepsTheModes() {
+        val n = listOf("Kali - 2026.3 - Installer.iso" to " (CD-ROM)", "drivers.img" to " (Writable)")
+        assertEquals("Kali - 2026.3 - Installer.iso (CD-ROM) + drivers.img (Writable)", NameCut.join(n, Int.MAX_VALUE))
+        assertEquals("Kali - 2…aller.iso (CD-ROM) + drivers.img (Writable)", NameCut.join(n, 18))
+    }
+
+    @Test fun nextLimitAlwaysGetsShorterAndEnds() {
+        val names = listOf("a".repeat(90), "b".repeat(80))
+        var max = Int.MAX_VALUE
+        var steps = 0
+        while (true) {
+            val n = NameCut.next(names, max, 5)
+            if (n >= max) break
+            assertTrue(names.maxOf { NameCut.middle(it, n).length } <= n)
+            max = n; steps++
+        }
+        assertEquals(8, max)
+        assertTrue(steps < 100)
+    }
 }

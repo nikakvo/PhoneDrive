@@ -56,6 +56,7 @@ import com.nikakvo.phonedrive.ui.NameCut
 import com.nikakvo.phonedrive.ui.theme.Accent
 import com.nikakvo.phonedrive.ui.theme.Background
 import com.nikakvo.phonedrive.ui.theme.Ok
+import com.nikakvo.phonedrive.usb.UsbState
 import kotlinx.coroutines.launch
 
 val LocalSnackbar = staticCompositionLocalOf { SnackbarHostState() }
@@ -229,6 +230,42 @@ fun FileName(
                 val fit = r.getLineEnd(r.lineCount - 1, visibleEnd = true) - prefix.length - suffix.length
                 val next = minOf(fit, name.length) - 2
                 if (next in 8 until max) max = next
+            }
+        },
+    )
+}
+
+/**
+ * The hosted image(s) in at most two lines, between [prefix] and [suffix]: "a.iso", "a.iso (CD-ROM) + b.img (Writable)".
+ * Names that do not fit are cut in the middle, so the end of each name, its mode and the second drive stay visible.
+ */
+@Composable
+fun HostedNames(
+    usb: UsbState,
+    withModes: Boolean,
+    modifier: Modifier = Modifier,
+    prefix: String = "",
+    suffix: String = "",
+    style: TextStyle = LocalTextStyle.current,
+    color: Color = Color.Unspecified,
+    fontWeight: FontWeight? = null,
+) {
+    val names = usb.drives.map { it.file.substringAfterLast('/') to if (withModes) " (${it.mode?.short})" else "" }
+    var max by remember(names, prefix, suffix) { mutableIntStateOf(Int.MAX_VALUE) }
+    val text = prefix + NameCut.join(names, max) + suffix
+    Text(
+        text,
+        modifier = modifier,
+        color = color,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        fontWeight = fontWeight,
+        style = style,
+        onTextLayout = { r ->
+            if (r.hasVisualOverflow) {
+                val over = text.length - r.getLineEnd(r.lineCount - 1, visibleEnd = true)
+                val next = NameCut.next(names.map { it.first }, max, over + 1)
+                if (next < max) max = next
             }
         },
     )

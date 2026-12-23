@@ -673,13 +673,10 @@ private fun MenuItem(text: String, enabled: Boolean = true, onClick: () -> Unit)
 fun StatusRow(usb: UsbState?, onClick: () -> Unit) {
     // Banner colour only from real state: green = the PC really has the drive, amber = loaded but not
     // (yet) visible to the PC, grey = nothing hosted.
-    val (text, color) = when {
-        usb == null -> "Reading USB state..." to MaterialTheme.colorScheme.onSurfaceVariant
-        !usb.loaded -> "Not hosting any images" to MaterialTheme.colorScheme.onSurfaceVariant
-        !usb.linked -> "Loaded ${usb.names} - not visible to the PC" to Warn
-        usb.exposed && usb.link == Link.CONNECTED -> "Hosting ${usb.namesWithModes}" to Ok
-        // Reason first, so it stays readable when a long image name is cut.
-        else -> "${linkReason(usb.link).replaceFirstChar { it.uppercase() }} - ${usb.names}" to Warn
+    val color = when {
+        usb == null || !usb.loaded -> MaterialTheme.colorScheme.onSurfaceVariant
+        usb.exposed && usb.link == Link.CONNECTED -> Ok
+        else -> Warn
     }
     val bg = when (color) {
         Ok -> Color(0xFF13231C)
@@ -700,9 +697,22 @@ fun StatusRow(usb: UsbState?, onClick: () -> Unit) {
     ) {
         Box(Modifier.size(10.dp).clip(CircleShape).background(color))
         Spacer(Modifier.width(12.dp))
-        Text(text, color = if (color == Ok || color == Warn) MaterialTheme.colorScheme.onSurface else color,
-            fontWeight = if (usb?.loaded == true) FontWeight.Medium else FontWeight.Normal,
-            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (usb == null || !usb.loaded) Text(
+            if (usb == null) "Reading USB state..." else "Not hosting any images",
+            color = color, modifier = Modifier.weight(1f),
+        ) else HostedNames(
+            usb,
+            modifier = Modifier.weight(1f),
+            prefix = when {
+                !usb.linked -> "Loaded "
+                color == Ok -> "Hosting "
+                else -> linkReason(usb.link).replaceFirstChar { it.uppercase() } + " - "
+            },
+            suffix = if (!usb.linked) " - not visible to the PC" else "",
+            withModes = usb.linked && color == Ok,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.Medium,
+        )
         Icon(Icons.AutoMirrored.Filled.ArrowForward, "Status", tint = color.copy(alpha = 0.8f), modifier = Modifier.size(20.dp))
     }
 }

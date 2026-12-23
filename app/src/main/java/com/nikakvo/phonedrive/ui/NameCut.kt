@@ -15,4 +15,18 @@ object NameCut {
         if (Character.isLowSurrogate(name[name.length - t])) t--
         return name.take(head) + "…" + name.takeLast(t)
     }
+
+    /**
+     * Several names in one text: [names] with something after each ("(CD-ROM)"), joined by " + ". Every name is cut
+     * to at most [max] characters.
+     */
+    fun join(names: List<Pair<String, String>>, max: Int): String =
+        names.joinToString(" + ") { (name, after) -> middle(name, max) + after }
+
+    /** The next, shorter limit when a text made with [max] was [over] characters too long. Ends at 8. */
+    fun next(names: List<String>, max: Int, over: Int): Int {
+        val now = minOf(max, names.maxOfOrNull { it.length } ?: 0)
+        val cut = names.count { it.length >= now }.coerceAtLeast(1)
+        return (now - (over.coerceAtLeast(1) + cut - 1) / cut).coerceAtLeast(8)
+    }
 }

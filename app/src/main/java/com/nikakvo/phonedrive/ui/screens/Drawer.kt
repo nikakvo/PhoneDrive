@@ -45,7 +45,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nikakvo.phonedrive.BuildConfig
 import com.nikakvo.phonedrive.R
@@ -160,11 +159,10 @@ private fun DrawerHeader(usb: UsbState?) {
                 }
             }
             // What is hosted right now, from the live state (same words as the status card).
-            val (text, color) = when {
-                usb == null -> "Reading USB state..." to MaterialTheme.colorScheme.onSurfaceVariant
-                !usb.loaded -> "Not hosting any images" to MaterialTheme.colorScheme.onSurfaceVariant
-                usb.exposed && usb.link == Link.CONNECTED -> usb.namesWithModes to Ok
-                else -> usb.names to Warn
+            val color = when {
+                usb == null || !usb.loaded -> MaterialTheme.colorScheme.onSurfaceVariant
+                usb.exposed && usb.link == Link.CONNECTED -> Ok
+                else -> Warn
             }
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xEB111A17))
@@ -173,8 +171,11 @@ private fun DrawerHeader(usb: UsbState?) {
             ) {
                 Box(Modifier.size(8.dp).clip(CircleShape).background(color))
                 Spacer(Modifier.width(10.dp))
-                Text(text, style = MaterialTheme.typography.bodySmall, color = color.copy(alpha = 0.9f),
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val style = MaterialTheme.typography.bodySmall
+                val textColor = color.copy(alpha = 0.9f)
+                if (usb == null || !usb.loaded) Text(
+                    if (usb == null) "Reading USB state..." else "Not hosting any images", style = style, color = textColor,
+                ) else HostedNames(usb, withModes = color == Ok, style = style, color = textColor)
             }
         }
     }
