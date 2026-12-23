@@ -25,6 +25,7 @@ import com.nikakvo.phonedrive.usb.Gadget
 import com.nikakvo.phonedrive.usb.HostController
 import com.nikakvo.phonedrive.usb.HostMode
 import com.nikakvo.phonedrive.usb.Key
+import com.nikakvo.phonedrive.usb.KeyPhase
 import com.nikakvo.phonedrive.usb.KeySession
 import com.nikakvo.phonedrive.usb.UsbMonitor
 import com.nikakvo.phonedrive.usb.UsbState
@@ -408,6 +409,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val bootPage = _bootPage.asStateFlow()
     fun setBootPage(v: BootTarget?) { _bootPage.value = v }
 
+    /** The list of computer brands is open on the Boot menu / BIOS setup page. */
+    private val _pickBrand = MutableStateFlow(false)
+    val pickBrand = _pickBrand.asStateFlow()
+    fun setPickBrand(v: Boolean) { _pickBrand.value = v }
+
+    /**
+     * A tap on Boot menu or BIOS setup: the first opens its page (choose the computer), the second turns the boot
+     * key on, the third turns it off. From the list the first tap always opens the page, so nothing goes off by accident.
+     */
+    fun tapBoot(t: BootTarget) {
+        val s = BootKey.session.value
+        val brand = Brand.of(settings.value.bootBrand)
+        val u = usb.value
+        when {
+            _bootPage.value != t -> _bootPage.value = t
+            s.active && s.target == t -> stopBootKey()
+            !_hasKeyboard.value -> say("This kernel has no USB keyboard support.")
+            brand == null -> _pickBrand.value = true
+            u?.loaded != true || !u.linked -> say("Host an image first, then tap ${t.label} again.")
+            else -> bootKey(brand, t)
+        }
+    }
+
     // Boot key: the phone as a USB keyboard.
     val keySession: StateFlow<KeySession> = BootKey.session
     fun setBootBrand(v: Brand) { viewModelScope.launch { prefs.setBootBrand(v.name) } }
@@ -421,7 +445,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val plan = s.plan ?: return
         viewModelScope.launch { BootKey.start(target, plan, now = true).onFailure { say(it.message) } }
     }
-    fun stopBootKey() { viewModelScope.launch { BootKey.stop() } }
+    /**
+     * Off. While PhoneDrive only waits, the keyboard goes too. Once keys were sent it stays: the PC may be starting
+     * from the drive, and taking the keyboard away re-connects the drive.
+     */
+    fun stopBootKey() {
+        viewModelScope.launch {
+            val phase = BootKey.session.value.phase
+            // The second it takes to connect cannot be cut short.
+            if (phase == KeyPhase.ADDING) return@launch
+            if (phase == KeyPhase.WAIT_RESTART || phase == KeyPhase.WAIT_START) BootKey.remove().onFailure { say(it.message) }
+            else BootKey.stop()
+        }
+    }
     fun connectKeyboard() { viewModelScope.launch { BootKey.connect().onFailure { say(it.message) } } }
     fun removeKeyboard() { viewModelScope.launch { BootKey.remove().onFailure { say(it.message) } } }
     fun pressKey(key: Key) { viewModelScope.launch { BootKey.press(key).onFailure { say(it.message) } } }

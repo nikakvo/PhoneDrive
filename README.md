@@ -32,7 +32,7 @@ Kotlin and Jetpack Compose. No code or graphics from DriveDroid are used.
   (for Rufus, Ventoy or your own files) and **CD-ROM** (real ISO 9660/UDF images)
 - **Two drives at once** (optional): for example a Windows ISO as CD-ROM on Drive 1 and a writable driver drive
   on Drive 2 for "Load driver" in Windows setup; each drive is ejected on its own
-- **Boot key**: the phone is also a USB keyboard and presses the boot menu or BIOS key when the PC starts (F12, Esc,
+- **Boot key** (optional, on only when you turn it on): the phone is also a USB keyboard and presses the boot menu or BIOS key when the PC starts (F12, Esc,
   F11... by brand), for a PC that is running or off; with a key pad for arrows, Enter and every function key
 - Swap images without leaving USB mode; the PC shows the image name as the drive name, for example
   "PhoneDrv Kali Live USB Device"

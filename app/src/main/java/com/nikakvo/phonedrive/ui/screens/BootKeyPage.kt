@@ -31,9 +31,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,7 +61,7 @@ fun BootKeyPage(vm: MainViewModel, target: BootTarget, onImages: () -> Unit, onH
     val settings by vm.settings.collectAsStateWithLifecycle()
     val session by vm.keySession.collectAsStateWithLifecycle()
     val available by vm.hasKeyboard.collectAsStateWithLifecycle()
-    var choosing by remember { mutableStateOf(false) }
+    val choosing by vm.pickBrand.collectAsStateWithLifecycle()
     val brand = Brand.of(settings.bootBrand)
     val hosting = usb?.loaded == true && usb?.linked == true
     val connected = usb?.keyboard == true
@@ -83,7 +80,7 @@ fun BootKeyPage(vm: MainViewModel, target: BootTarget, onImages: () -> Unit, onH
                 onClick = vm::stopBootKey,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Bad, contentColor = Color.White),
-            ) { Text("STOP") }
+            ) { Text("TURN OFF") }
             if (session.phase == KeyPhase.WAIT_RESTART || session.phase == KeyPhase.WAIT_START) {
                 OutlinedButton(onClick = vm::bootKeyNow, modifier = Modifier.fillMaxWidth()) {
                     Text("PRESS ${session.plan?.label.orEmpty().uppercase()} NOW, DO NOT WAIT")
@@ -91,7 +88,7 @@ fun BootKeyPage(vm: MainViewModel, target: BootTarget, onImages: () -> Unit, onH
             }
         } else {
             Panel {
-                Column(Modifier.fillMaxWidth().clickable { choosing = true }.padding(vertical = 4.dp)) {
+                Column(Modifier.fillMaxWidth().clickable { vm.setPickBrand(true) }.padding(vertical = 4.dp)) {
                     Text("Computer", style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(brand?.label ?: "Tap to choose the brand", style = MaterialTheme.typography.titleMedium,
@@ -103,7 +100,7 @@ fun BootKeyPage(vm: MainViewModel, target: BootTarget, onImages: () -> Unit, onH
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent),
                 ) {
-                    Text("OPEN ${target.label.uppercase()}" + (brand?.let { " (${it.plan(target).label})" } ?: ""))
+                    Text("TURN ON ${target.label.uppercase()}" + (brand?.let { " (${it.plan(target).label})" } ?: ""))
                 }
                 brand?.note?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -145,12 +142,12 @@ fun BootKeyPage(vm: MainViewModel, target: BootTarget, onImages: () -> Unit, onH
     }
 
     if (choosing) AlertDialog(
-        onDismissRequest = { choosing = false },
+        onDismissRequest = { vm.setPickBrand(false) },
         title = { Text("Computer") },
         text = {
             LazyColumn(Modifier.heightIn(max = 440.dp)) {
                 items(Brand.entries) { b ->
-                    val pick = { vm.setBootBrand(b); choosing = false }
+                    val pick = { vm.setBootBrand(b); vm.setPickBrand(false) }
                     Row(Modifier.fillMaxWidth().clickable(onClick = pick).padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = b == brand, onClick = pick)
@@ -163,7 +160,7 @@ fun BootKeyPage(vm: MainViewModel, target: BootTarget, onImages: () -> Unit, onH
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { choosing = false }) { Text("CLOSE") } },
+        confirmButton = { TextButton(onClick = { vm.setPickBrand(false) }) { Text("CLOSE") } },
     )
 }
 
@@ -182,14 +179,14 @@ private fun StateCard(usb: UsbState?, s: KeySession, available: Boolean, hosting
             KeyPhase.WAIT_START -> Triple("Waiting for the PC to start", "If the PC is off, turn it on now. " +
                 "Keep the cable connected.", Warn)
             KeyPhase.SENDING -> Triple("Pressing ${s.plan?.steps?.getOrNull(s.step)?.key?.label.orEmpty()}",
-                "Look at the PC. When the ${if (s.target == BootTarget.BIOS) "BIOS" else "boot menu"} is open, tap STOP or use " +
+                "Look at the PC. When the ${if (s.target == BootTarget.BIOS) "BIOS" else "boot menu"} is open, tap TURN OFF or use " +
                     "the key pad or the PC's keyboard.", Ok)
             KeyPhase.DONE -> Triple("Keys sent", "PhoneDrive cannot see the PC's screen. In the boot menu choose the drive " +
                 "that starts with \"PhoneDrv\".", Ok)
             KeyPhase.TIMEOUT -> Triple("The PC did not start", "PhoneDrive stopped waiting after 30 minutes.", Warn)
             KeyPhase.IDLE -> if (connected) Triple("Keyboard connected", "The PC sees the phone as a USB drive and a keyboard.", Ok)
             else Triple("Ready", "The phone becomes a USB keyboard and presses the start key for you. Works with a PC that is " +
-                "running and with one that is off.", grey)
+                "running and with one that is off. Choose the computer, then tap the button again to turn it on.", grey)
         }
     }
     Panel {

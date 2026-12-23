@@ -163,8 +163,8 @@ private val sections = listOf(
             "disk starts any more."),
         Block.P(
             "1. Host the ISO or image to start from.\n" +
-                "2. Tap Boot menu or BIOS setup above the list and choose the brand of the PC.\n" +
-                "3. Tap OPEN BOOT MENU (or OPEN BIOS SETUP). The drive re-connects for about a second.\n" +
+                "2. Tap Boot menu or BIOS setup above the list (cyan) and choose the brand of the PC.\n" +
+                "3. Tap the same button again: green with a check mark = on. The drive re-connects for about a second.\n" +
                 "4. Restart the PC, or turn it on. PhoneDrive waits up to 30 minutes for it and then presses the key for " +
                 "10 to 20 seconds.\n" +
                 "5. In the boot menu choose the drive that starts with PhoneDrv - with the PC's keyboard or the key pad on the phone."
@@ -180,8 +180,10 @@ private val sections = listOf(
             "Keys by brand" to "They come from the makers' support pages where these name them, but models differ. " +
                 "PhoneDrive was tested with an Acer laptop. HP (Esc, then a second key) and ASUS laptops (key held down) " +
                 "need their own way of pressing, made after the makers' instructions and not tested on a real one.",
-            "Back to the images" to "Tap All, Windows, Linux or Data, tap the open button again, or go back. PhoneDrive goes on " +
-                "waiting; a dot on the button shows it.",
+            "Turning it off" to "Tap the green button a third time (from the list the first tap opens its page). Nothing is on by " +
+                "itself: hosting alone gives the PC no keyboard. Some PCs do not accept a USB keyboard at start - just leave it off for those.",
+            "Back to the images" to "Tap All, Windows, Linux or Data, or go back. A green button goes on waiting. Hosting another " +
+                "image turns it off, because the drive re-connects: turn it on again after that.",
             "Press now" to "PRESS ... NOW skips the waiting. Use it when PhoneDrive still says \"Restart the PC now\" although " +
                 "the PC is already starting.",
             "Key pad" to "Any key for a brand that is not in the list, arrows and Enter for menus, Space for \"Press any key to boot " +

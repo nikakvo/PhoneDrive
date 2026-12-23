@@ -142,6 +142,8 @@ import com.nikakvo.phonedrive.usb.BootTarget
 import com.nikakvo.phonedrive.usb.CD_CAP_BYTES
 import com.nikakvo.phonedrive.usb.CD_MIN_BYTES
 import com.nikakvo.phonedrive.usb.HostMode
+import com.nikakvo.phonedrive.usb.KeyPhase
+import com.nikakvo.phonedrive.usb.KeySession
 import com.nikakvo.phonedrive.ui.linkReason
 import com.nikakvo.phonedrive.usb.Link
 import com.nikakvo.phonedrive.usb.UsbState
@@ -261,7 +263,7 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
                 FilterRow(filter.takeIf { bootPage == null }, listOf(FamilyFilter.ALL) + present,
                     { f -> images.count { f.matches(families[it.rootPath]) } }) { vm.setFilter(it); vm.setBootPage(null) }
             }
-            BootRow(bootPage, keySession.target.takeIf { keySession.active }) { vm.setBootPage(if (it == bootPage) null else it) }
+            BootRow(bootPage, keySession, vm::tapBoot)
             val page = bootPage
             if (page != null) BootKeyPage(vm, page, onImages = { vm.setBootPage(null) }, onHelp = { go(Screen.HELP) })
             else when {
@@ -850,34 +852,44 @@ private fun FilterRow(
 }
 
 /**
- * Boot menu and BIOS setup, side by side under the family chips: each opens its page in place of the list, a second
- * tap closes it. [active] has an amber dot while PhoneDrive waits for the PC or presses keys.
+ * Boot menu and BIOS setup, side by side under the family chips. Grey = off, cyan = its page is open (choose the
+ * computer), amber = the keyboard is being connected, green with a check mark = on: PhoneDrive waits for the PC or
+ * presses the key. Green only when the script on the phone has reported it.
  */
 @Composable
-private fun BootRow(selected: BootTarget?, active: BootTarget?, onPick: (BootTarget) -> Unit) {
+private fun BootRow(selected: BootTarget?, session: KeySession, onTap: (BootTarget) -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         BootTarget.entries.forEach { t ->
-            val on = t == selected
+            val active = session.active && session.target == t
+            val on = active && session.phase != KeyPhase.ADDING
+            val tint = when {
+                on -> Ok
+                active -> Warn
+                t == selected -> Accent
+                else -> TextSecondary
+            }
+            val lit = active || t == selected
             Row(
                 Modifier.weight(1f).clip(RoundedCornerShape(20.dp))
-                    .background(if (on) AccentSoft else Color.Transparent)
-                    .border(1.dp, if (on) Accent else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
-                    .clickable { onPick(t) }.padding(vertical = 12.dp),
+                    .background(if (lit) tint.copy(alpha = 0.16f) else Color.Transparent)
+                    .border(1.dp, if (lit) tint else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+                    .clickable { onTap(t) }.padding(vertical = 12.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(if (t == BootTarget.BOOT_MENU) Icons.Outlined.Keyboard else Icons.Outlined.Memory, null,
-                    tint = Accent, modifier = Modifier.size(18.dp))
+                Icon(
+                    when {
+                        on -> Icons.Filled.CheckCircle
+                        t == BootTarget.BOOT_MENU -> Icons.Outlined.Keyboard
+                        else -> Icons.Outlined.Memory
+                    },
+                    if (on) "On" else null, tint = tint, modifier = Modifier.size(18.dp),
+                )
                 Spacer(Modifier.width(8.dp))
-                Text(t.label, style = MaterialTheme.typography.labelLarge,
-                    color = if (on) OnAccentSoft else MaterialTheme.colorScheme.onSurface)
-                if (t == active) {
-                    Spacer(Modifier.width(8.dp))
-                    Box(Modifier.size(8.dp).clip(CircleShape).background(Warn))
-                }
+                Text(t.label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
             }
         }
     }
