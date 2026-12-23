@@ -18,11 +18,12 @@ Kotlin and Jetpack Compose. No code or graphics from DriveDroid are used.
 ## Screenshots
 
 <p align="center">
-  <img src="assets/screen-main.png" alt="Image list" width="19%">
-  <img src="assets/screen-menu.png" alt="Side menu" width="19%">
-  <img src="assets/screen-host.png" alt="Host menu" width="19%">
-  <img src="assets/screen-status.png" alt="Status" width="19%">
-  <img src="assets/screen-create.png" alt="Create image" width="19%">
+  <img src="assets/screen-main.png" alt="Image list" width="16%">
+  <img src="assets/screen-boot.png" alt="Boot menu" width="16%">
+  <img src="assets/screen-menu.png" alt="Side menu" width="16%">
+  <img src="assets/screen-host.png" alt="Host menu" width="16%">
+  <img src="assets/screen-status.png" alt="Status" width="16%">
+  <img src="assets/screen-create.png" alt="Create image" width="16%">
 </p>
 
 ## Features
