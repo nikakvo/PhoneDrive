@@ -201,7 +201,13 @@ fun CreateImageScreen(vm: MainViewModel, onBack: () -> Unit) {
         AlertDialog(
             onDismissRequest = { createdImg = null; onBack() },
             title = { Text("Image created") },
-            text = { Text("${img.name} (${formatSize(img.size)}) is ready. Host it now as Writable USB so the PC can write to it?") },
+            text = {
+                // fs and table still hold the choice this image was made with: only name and size are cleared.
+                Text("${img.name} (${formatSize(img.size)}) is ready. " +
+                    if (fs == null && table != FsLayout.Table.NONE) "Its partition is still empty: the PC has to format it " +
+                        "(for example NTFS) before files can be copied. Host it now as Writable USB, so the PC can do that?"
+                    else "Host it now as Writable USB so the PC can write to it?")
+            },
             confirmButton = {
                 TextButton(onClick = { vm.host(img, HostMode.WRITABLE); createdImg = null; onBack() }) { Text("HOST WRITABLE") }
             },
