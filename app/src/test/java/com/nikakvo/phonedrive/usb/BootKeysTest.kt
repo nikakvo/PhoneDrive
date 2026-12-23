@@ -36,6 +36,24 @@ class BootKeysTest {
         assertEquals("hold Esc", Brand.ASUS_LAPTOP.bootMenu.label)
     }
 
+    @Test fun sentences() {
+        assertEquals("presses F12", Brand.ACER.bootMenu.will)
+        assertEquals("presses Esc, then F9", Brand.HP.bootMenu.will)
+        assertEquals("holds Esc down", Brand.ASUS_LAPTOP.bootMenu.will)
+        assertEquals("Pressing F9", Brand.HP.bootMenu.doing(1))
+        assertEquals("Holding Esc down", Brand.ASUS_LAPTOP.bootMenu.doing(0))
+    }
+
+    @Test fun quietPort() {
+        fun st(state: String, power: String, udc: String = "x") = UsbState(supported = true, udc = udc, udcState = state, power = power)
+        val q = QuietPort()
+        q.update(st("not attached", "0"), 0); assertEquals(false, q.noPc(9000))
+        q.update(st("not attached", "1"), 10000); q.update(st("not attached", "1"), 12000)
+        assertEquals(false, q.noPc(12999)); assertEquals(true, q.noPc(13000))
+        q.update(st("configured", "1"), 14000); assertEquals(false, q.noPc(20000))
+        q.update(st("not attached", "1", udc = ""), 21000); assertEquals(false, q.noPc(30000))
+    }
+
     @Test fun storedBrand() {
         assertEquals(Brand.DELL, Brand.of("DELL"))
         assertEquals(null, Brand.of(""))

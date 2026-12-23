@@ -23,10 +23,16 @@ object NameCut {
     fun join(names: List<Pair<String, String>>, max: Int): String =
         names.joinToString(" + ") { (name, after) -> middle(name, max) + after }
 
-    /** The next, shorter limit when a text made with [max] was [over] characters too long. Ends at 8. */
+    /**
+     * The next, shorter limit when a text made with [max] was [over] characters too long: the longest limit that
+     * takes at least [over] characters off all [names] together. Ends at 8.
+     */
     fun next(names: List<String>, max: Int, over: Int): Int {
+        fun total(m: Int) = names.sumOf { minOf(it.length, m) }
         val now = minOf(max, names.maxOfOrNull { it.length } ?: 0)
-        val cut = names.count { it.length >= now }.coerceAtLeast(1)
-        return (now - (over.coerceAtLeast(1) + cut - 1) / cut).coerceAtLeast(8)
+        val target = total(now) - over.coerceAtLeast(1)
+        var m = now - 1
+        while (m > 8 && total(m) > target) m--
+        return m.coerceAtLeast(8)
     }
 }

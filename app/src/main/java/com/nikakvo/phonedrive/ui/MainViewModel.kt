@@ -136,6 +136,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // An image may still be hosted from before (app was closed); bring the notification back.
             val s = Gadget.readState()
             if (s.loaded) HostController.ensureService(getApplication())
+            // A boot key from before may still be waiting for the PC.
+            if (s.keyboard) BootKey.adopt()
         }
     }
 

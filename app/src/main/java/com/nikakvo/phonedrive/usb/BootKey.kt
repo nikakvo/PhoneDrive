@@ -3,6 +3,7 @@ package com.nikakvo.phonedrive.usb
 import com.nikakvo.phonedrive.PhoneDriveApp
 import com.nikakvo.phonedrive.root.RootShell
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -49,6 +50,7 @@ object BootKey {
     private val padLock = Mutex()
 
     private val dir: File get() = PhoneDriveApp.instance.cacheDir
+    private val logFile get() = File(dir, KeyScripts.LOG_FILE)
     private val runFile get() = File(dir, KeyScripts.RUN_FILE)
 
     /** The descriptor and one 8-byte report per key, as files root copies into the kernel. */
@@ -84,33 +86,81 @@ object BootKey {
      */
     suspend fun start(target: BootTarget, plan: KeyPlan, now: Boolean = false): Result<Unit> = HostController.exclusive {
         halt()
+        // Asked before anything changes: adding the keyboard re-connects the port.
+        val noPc = UsbMonitor.noPc()
         _session.value = KeySession(KeyPhase.ADDING, target, plan)
         val board = add().getOrElse { _session.value = KeySession(); return@exclusive Result.failure(it) }
         val id = "${System.currentTimeMillis()}-${++runNo}"
+        // Made by the app, so it can read what root adds. The first line tells a restarted app what runs.
+        logFile.writeText("run=$id ${target.name} ${brandOf(target, plan)?.name}\n")
         runFile.writeText("$id\n")
         current = id
-        val script = KeyScripts.runner(plan, id, dir.absolutePath, board.node, board.state, now, board.wasUp)
+        val script = KeyScripts.runner(plan, id, dir.absolutePath, board.node, board.state, now, board.wasUp, noPc && !board.wasUp)
         runner = PhoneDriveApp.appScope.launch {
             var ended = false
             RootShell.stream(script) { line ->
                 // An older run that is still waiting for its last release has no say any more.
-                if (current != id) return@stream
-                val s = _session.value
-                when {
-                    line == "phase=restart" -> _session.value = s.copy(phase = KeyPhase.WAIT_RESTART)
-                    line == "phase=start" -> _session.value = s.copy(phase = KeyPhase.WAIT_START)
-                    line.startsWith("phase=send:") -> _session.value =
-                        s.copy(phase = KeyPhase.SENDING, step = line.substringAfter(':').toIntOrNull() ?: 0)
-                    line == "end=done" -> { ended = true; _session.value = s.copy(phase = KeyPhase.DONE) }
-                    line == "end=timeout" -> { ended = true; _session.value = s.copy(phase = KeyPhase.TIMEOUT) }
-                }
-                // The PC's restart is expected: not a bad cable.
-                UsbMonitor.expectReconnect()
-                UsbMonitor.refresh()
+                if (current == id && report(line)) ended = true
             }
             if (!ended && current == id) _session.value = KeySession()
         }
         Result.success(Unit)
+    }
+
+    /** Takes over one [line] the script reported. True when the script has ended and said how. */
+    private fun report(line: String): Boolean {
+        val s = _session.value
+        when {
+            line == "phase=restart" -> _session.value = s.copy(phase = KeyPhase.WAIT_RESTART)
+            line == "phase=start" -> _session.value = s.copy(phase = KeyPhase.WAIT_START)
+            line.startsWith("phase=send:") -> _session.value =
+                s.copy(phase = KeyPhase.SENDING, step = line.substringAfter(':').toIntOrNull() ?: 0)
+            line == "end=done" -> _session.value = s.copy(phase = KeyPhase.DONE)
+            line == "end=timeout" -> _session.value = s.copy(phase = KeyPhase.TIMEOUT)
+        }
+        // The PC's restart is expected: not a bad cable.
+        UsbMonitor.expectReconnect()
+        UsbMonitor.refresh()
+        return line == "end=done" || line == "end=timeout"
+    }
+
+    private fun brandOf(target: BootTarget, plan: KeyPlan) = Brand.entries.firstOrNull { it.plan(target) == plan }
+
+    /**
+     * After a restart of the app: a script from before may still wait for the PC (it runs outside the app). Shows it
+     * again and follows it, so the button is green and can turn it off. Only when that process is really there.
+     */
+    suspend fun adopt() {
+        if (current.isNotEmpty() || _session.value.active) return
+        val id = runCatching { runFile.readText().trim() }.getOrDefault("")
+        val head = runCatching { logFile.readLines() }.getOrDefault(emptyList()).firstOrNull().orEmpty().split(' ')
+        val target = BootTarget.entries.firstOrNull { it.name == head.getOrNull(1) } ?: return
+        val plan = Brand.of(head.getOrNull(2))?.plan(target) ?: return
+        if (id.isEmpty() || head[0] != "run=$id" || !alive(id)) return
+        current = id
+        _session.value = KeySession(KeyPhase.ADDING, target, plan)
+        runner = PhoneDriveApp.appScope.launch {
+            var seen = 1
+            var ended = false
+            var tick = 0
+            while (current == id) {
+                val lines = runCatching { logFile.readLines() }.getOrDefault(emptyList())
+                lines.drop(seen).forEach { if (report(it)) ended = true }
+                seen = maxOf(seen, lines.size)
+                if (ended || lines.lastOrNull() == "end=stopped") break
+                // Every 3 s: is it still there? Never show "on" for a script that is gone.
+                if (++tick % 15 == 0 && !alive(id)) break
+                delay(200)
+            }
+            if (!ended && current == id) _session.value = KeySession()
+        }
+    }
+
+    /** The script of run [id] is a living process: its command line holds the id. */
+    private suspend fun alive(id: String): Boolean {
+        val pid = runCatching { logFile.readLines() }.getOrDefault(emptyList())
+            .firstOrNull { it.startsWith("pid=") }?.removePrefix("pid=")?.toIntOrNull() ?: return false
+        return RootShell.run("grep -qF ${RootShell.q(id)} /proc/$pid/cmdline 2>/dev/null").ok
     }
 
     /** Stops waiting or pressing. The keyboard stays: taking it away would re-connect the drive. */

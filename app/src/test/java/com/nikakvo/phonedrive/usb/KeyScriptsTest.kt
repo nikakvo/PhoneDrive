@@ -60,7 +60,7 @@ class KeyScriptsTest {
             .redirectOutput(File(dir, "out")).start()
     }
 
-    private fun out() = File(dir, "out").takeIf { it.exists() }?.readLines().orEmpty()
+    private fun out() = File(dir, "out").takeIf { it.exists() }?.readLines().orEmpty().filter { !it.startsWith("pid=") }
     private fun waitFor(what: String, seconds: Int = 10, ok: () -> Boolean) {
         val end = System.nanoTime() + seconds * 1_000_000_000L
         while (!ok()) {
@@ -71,8 +71,8 @@ class KeyScriptsTest {
     private fun ended(seconds: Long = 10) = assertTrue("still running: ${out()}", running!!.waitFor(seconds, TimeUnit.SECONDS))
     private fun reports(): List<List<Byte>> = node.readBytes().toList().chunked(8)
     private fun id(v: String) = File(dir, KeyScripts.RUN_FILE).writeText("$v\n")
-    private fun runner(plan: KeyPlan, now: Boolean = false, wasUp: Boolean = false) =
-        KeyScripts.runner(plan, "id1", dir.path, node.path, state.path, now, wasUp, power.path)
+    private fun runner(plan: KeyPlan, now: Boolean = false, wasUp: Boolean = false, noPc: Boolean = false) =
+        KeyScripts.runner(plan, "id1", dir.path, node.path, state.path, now, wasUp, noPc, power.path)
 
     private val oneSecond = KeyPlan(listOf(KeyStep(Key.F12, 1)))
     private val down = Key.F12.report().toList()
@@ -230,6 +230,26 @@ class KeyScriptsTest {
         ended()
         assertEquals(listOf("phase=start", "phase=send:0", "end=done"), out())
         assertPairs(down)
+    }
+
+    @Test fun turnedOnWhileThePcStarts() {
+        // Power for seconds, nobody took the phone, and the firmware does so right after: that is the start.
+        state.writeText("not attached\n"); power.writeText("1\n"); id("id1")
+        start(runner(oneSecond, noPc = true))
+        waitFor("start phase", 2) { "phase=start" in out() }
+        state.writeText("configured\n")
+        ended()
+        assertEquals(listOf("phase=start", "phase=send:0", "end=done"), out())
+        assertPairs(down)
+    }
+
+    @Test fun reportsAreKeptForARestartedApp() {
+        state.writeText("configured\n"); id("id1")
+        start(runner(oneSecond, now = true))
+        ended()
+        val log = File(dir, KeyScripts.LOG_FILE).readLines()
+        assertEquals("pid=${running!!.pid()}", log.first())
+        assertEquals(listOf("phase=send:0", "end=done"), log.drop(1))
     }
 
     @Test fun nowDoesNotWait() {

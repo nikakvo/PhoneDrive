@@ -184,7 +184,7 @@ private val sections = listOf(
                 "itself: hosting alone gives the PC no keyboard. Some PCs do not accept a USB keyboard at start - just leave it off for those.",
             "Back to the images" to "Tap All, Windows, Linux or Data, or go back. A green button goes on waiting. Hosting another " +
                 "image turns it off, because the drive re-connects: turn it on again after that.",
-            "Press now" to "PRESS ... NOW skips the waiting. Use it when PhoneDrive still says \"Restart the PC now\" although " +
+            "Press now" to "PRESS NOW skips the waiting. Use it when PhoneDrive still says \"Restart the PC now\" although " +
                 "the PC is already starting.",
             "Key pad" to "Any key for a brand that is not in the list, arrows and Enter for menus, Space for \"Press any key to boot " +
                 "from CD or DVD\" and Ctrl+Alt+Del to restart a PC that hangs at a start screen. Keys also go to a " +

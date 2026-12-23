@@ -195,6 +195,8 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val uri = LocalUriHandler.current
+    // Back closes an open side menu, not the app.
+    BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
     fun close(then: () -> Unit) { scope.launch { drawer.close() }; then() }
 
     ModalNavigationDrawer(
@@ -252,7 +254,8 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
         snackbarHost = { SnackbarHost(LocalSnackbar.current) },
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
-            StatusRow(usb) { go(Screen.STATUS) }
+            // Same height all the time on the page with the key pad: the keys must not move under the finger.
+            StatusRow(usb, fixedHeight = bootPage != null) { go(Screen.STATUS) }
             val err = listError
             // Family filter chips: only when the detected images have more than one family.
             val families = images.mapNotNull { img -> contents[img.rootPath]?.family?.let { img.rootPath to it } }.toMap()
@@ -685,7 +688,7 @@ private fun MenuItem(text: String, enabled: Boolean = true, onClick: () -> Unit)
 }
 
 @Composable
-fun StatusRow(usb: UsbState?, onClick: () -> Unit) {
+fun StatusRow(usb: UsbState?, fixedHeight: Boolean = false, onClick: () -> Unit) {
     // Banner colour only from real state: green = the PC really has the drive, amber = loaded but not
     // (yet) visible to the PC, grey = nothing hosted.
     val color = when {
@@ -718,6 +721,7 @@ fun StatusRow(usb: UsbState?, onClick: () -> Unit) {
         ) else HostedNames(
             usb,
             modifier = Modifier.weight(1f),
+            minLines = if (fixedHeight) 2 else 1,
             prefix = when {
                 !usb.linked -> "Loaded "
                 color == Ok -> "Hosting "

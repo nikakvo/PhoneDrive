@@ -140,7 +140,7 @@ class HostService : LifecycleService() {
         val key = when (BootKey.session.value.phase) {
             KeyPhase.WAIT_RESTART -> "Boot key: restart the PC now"
             KeyPhase.WAIT_START -> "Boot key: waiting for the PC to start"
-            KeyPhase.SENDING -> "Boot key: pressing ${BootKey.session.value.plan?.label}"
+            KeyPhase.SENDING -> "Boot key: " + BootKey.session.value.let { it.plan?.doing(it.step).orEmpty().replaceFirstChar { c -> c.lowercase() } }
             else -> null
         }
         val text = when {

@@ -43,6 +43,14 @@ class NameCutTest {
         assertEquals("Kali - 2…aller.iso (CD-ROM) + drivers.img (Writable)", NameCut.join(n, 18))
     }
 
+    @Test fun twoLongNamesShareTheCut() {
+        // 131 and 133 characters, 190 too many: about 37 are left for each, not 8.
+        val names = listOf("a".repeat(131), "b".repeat(133))
+        assertEquals(37, NameCut.next(names, Int.MAX_VALUE, 190))
+        // A short name next to a long one stays whole.
+        assertEquals(70, NameCut.next(listOf("a".repeat(100), "b".repeat(20)), Int.MAX_VALUE, 30))
+    }
+
     @Test fun nextLimitAlwaysGetsShorterAndEnds() {
         val names = listOf("a".repeat(90), "b".repeat(80))
         var max = Int.MAX_VALUE

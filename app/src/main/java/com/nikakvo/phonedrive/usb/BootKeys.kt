@@ -28,6 +28,14 @@ data class KeyPlan(val steps: List<KeyStep>) {
     val label: String
         get() = steps.joinToString(", then ") { (if (it.hold) "hold " else "") + it.key.label }
 
+    /** What PhoneDrive will do: "presses F12", "holds Esc down", "presses Esc, then F9". */
+    val will: String get() = if (steps.first().hold) "holds ${steps.first().key.label} down" else "presses $label"
+
+    /** What it does in step [i]: "Pressing F9", "Holding Esc down". */
+    fun doing(i: Int): String = (steps.getOrNull(i) ?: steps.first()).let {
+        if (it.hold) "Holding ${it.key.label} down" else "Pressing ${it.key.label}"
+    }
+
     companion object {
         fun tap(k: Key) = KeyPlan(listOf(KeyStep(k, 20)))
         fun hold(k: Key) = KeyPlan(listOf(KeyStep(k, 10, hold = true)))
@@ -85,6 +93,8 @@ enum class Brand(val label: String, val bootMenu: KeyPlan, val bios: KeyPlan, va
 object KeyScripts {
     const val NAME = "hid.phonedrive"
     const val RUN_FILE = "phonedrive.key"
+    /** What the running script has reported, line by line, for the app when it was restarted meanwhile. */
+    const val LOG_FILE = "phonedrive-key.log"
     const val DESC_FILE = "key-desc.bin"
     /** All keys released. Not "key-up": that is the arrow key. */
     const val UP_FILE = "key-release.bin"
@@ -199,6 +209,8 @@ echo ${'$'}x
      * phase=restart (the PC runs: restart it), phase=start (waiting for the PC to start), phase=send:N (step N),
      * end=done | stopped | timeout. Ends when [RUN_FILE] no longer holds [id].
      *
+     * [noPc]: the port had power for seconds before the keyboard was added and nobody took the phone. A running system
+     * would have, so the PC is off or just starting, and the first "configured" is the firmware.
      * [wasUp]: the PC had a link to the phone before the keyboard was added.
      *
      * The PC runs already (link up): its restart shows as "not attached" once; the next "configured" is the firmware.
@@ -206,13 +218,15 @@ echo ${'$'}x
      * then it was plugged into a running PC, and that one must restart first.
      */
     fun runner(
-        plan: KeyPlan, id: String, dir: String, node: String, stateFile: String, now: Boolean, wasUp: Boolean,
+        plan: KeyPlan, id: String, dir: String, node: String, stateFile: String, now: Boolean, wasUp: Boolean, noPc: Boolean = false,
         powerFile: String = "/sys/class/power_supply/usb/online",
     ): String = buildString {
         append("ID=${q(id)}; P=${q(powerFile)}\n")
         append(writer(dir, node, stateFile)).append('\n')
         append("""
 trap '' HUP PIPE
+say() { echo "${'$'}1"; echo "${'$'}1" >> "${'$'}R/$LOG_FILE"; }
+say "pid=${'$'}${'$'}"
 # Out of the app's process group, so the system does not freeze or end this with the app.
 for f in /sys/fs/cgroup/cgroup.procs /dev/cpuctl/cgroup.procs /dev/cpuset/cgroup.procs; do echo ${'$'}${'$'} > ${'$'}f; done 2>/dev/null
 # Hundredths of a second, last 6 digits of the seconds with a 1 in front: the phone's shell counts in 32 bits.
@@ -220,12 +234,12 @@ now() { read -r u x < /proc/uptime; w=000000${'$'}{u%.*}; w=${'$'}{w#"${'$'}{w%?
 # Time since ${'$'}1; the 11-day wrap-around counts as "over".
 since() { now; D=${'$'}((T - ${'$'}1)); [ ${'$'}D -ge 0 ] || D=99999999; }
 pw() { p=; { read -r p < "${'$'}P"; } 2>/dev/null; }
-alive() { run; [ "${'$'}c" = "${'$'}ID" ] || { echo end=stopped; exit 0; }; }
+alive() { run; [ "${'$'}c" = "${'$'}ID" ] || { say end=stopped; exit 0; }; }
 """.trim()).append('\n')
         if (!now) append("""
 # Adding the keyboard re-connected the phone: a running PC is back in about a second. That is not its start.
-now; T0=${'$'}T
-while :; do
+now; T0=${'$'}T; s=
+while [ ${if (noPc) 0 else 1} = 1 ]; do
   alive; pw; st
   [ "${'$'}s" = configured ] && break
   since ${'$'}T0; [ ${'$'}D -ge ${if (wasUp) SETTLE_UP else SETTLE} ] && break
@@ -235,20 +249,20 @@ done
 while :; do
   case "${'$'}s" in
     configured|suspended|addressed|default)
-      echo phase=restart
+      say phase=restart
       while :; do
         alive; st; [ "${'$'}s" = "not attached" ] && break
-        since ${'$'}T0; [ ${'$'}D -gt $WAIT_MAX ] && { echo end=timeout; exit 0; }
+        since ${'$'}T0; [ ${'$'}D -gt $WAIT_MAX ] && { say end=timeout; exit 0; }
         sleep 0.05
       done ;;
   esac
-  echo phase=start
+  say phase=start
   off=0; tp=
   while :; do
     alive; pw; st
     if [ "${'$'}p" = 0 ]; then off=1; tp=; elif [ ${'$'}off = 1 ] && [ -z "${'$'}tp" ]; then now; tp=${'$'}T; fi
     [ "${'$'}s" = configured ] && break
-    since ${'$'}T0; [ ${'$'}D -gt $WAIT_MAX ] && { echo end=timeout; exit 0; }
+    since ${'$'}T0; [ ${'$'}D -gt $WAIT_MAX ] && { say end=timeout; exit 0; }
     sleep 0.05
   done
   [ -n "${'$'}tp" ] || break
@@ -258,11 +272,11 @@ done
         append("rep $UP_FILE\n")
         plan.steps.forEachIndexed { i, step ->
             append("""
-echo phase=send:$i
+say phase=send:$i
 now; T1=${'$'}T
 while :; do
   since ${'$'}T1; [ ${'$'}D -ge ${step.seconds * 100} ] && break
-  run; [ "${'$'}c" = "${'$'}ID" ] || { up; echo end=stopped; exit 0; }
+  run; [ "${'$'}c" = "${'$'}ID" ] || { up; say end=stopped; exit 0; }
   st
   if [ "${'$'}s" = configured ]; then
     rep ${step.key.file}
@@ -273,7 +287,7 @@ done
 ${if (step.hold) "up" else ":"}
 """.trim()).append('\n')
         }
-        append("echo end=done\n")
+        append("say end=done\n")
     }
 
     /** Give up waiting for the PC after 30 minutes (hundredths of a second). */

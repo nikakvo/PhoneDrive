@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -36,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nikakvo.phonedrive.ui.MainViewModel
@@ -71,22 +73,19 @@ fun BootKeyPage(vm: MainViewModel, target: BootTarget, onImages: () -> Unit, onH
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         StateCard(usb, session, available, hosting, connected)
-        if (available && usb != null && !hosting) OutlinedButton(onClick = onImages, modifier = Modifier.fillMaxWidth()) {
-            Text("SHOW IMAGES")
-        }
-
-        if (session.active) {
-            Button(
-                onClick = vm::stopBootKey,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Bad, contentColor = Color.White),
-            ) { Text("TURN OFF") }
-            if (session.phase == KeyPhase.WAIT_RESTART || session.phase == KeyPhase.WAIT_START) {
-                OutlinedButton(onClick = vm::bootKeyNow, modifier = Modifier.fillMaxWidth()) {
-                    Text("PRESS ${session.plan?.label.orEmpty().uppercase()} NOW, DO NOT WAIT")
-                }
+        if (connected) {
+            // Above the key pad everything keeps its height, whatever the state: the first tap on the pad turns the
+            // boot key off, and the keys must not move under the finger.
+            ActionRow(vm, session, brand, target, ready = available && hosting)
+            Panel {
+                KeyPad(enabled = session.phase != KeyPhase.ADDING, onKey = vm::pressKey)
+                Text("Every tap goes to the PC at once, also to a running Windows. It stops the automatic key presses.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
+            if (available && usb != null && !hosting) OutlinedButton(onClick = onImages, modifier = Modifier.fillMaxWidth()) {
+                Text("SHOW IMAGES")
+            }
             Panel {
                 Column(Modifier.fillMaxWidth().clickable { vm.setPickBrand(true) }.padding(vertical = 4.dp)) {
                     Text("Computer", style = MaterialTheme.typography.labelMedium,
@@ -96,18 +95,18 @@ fun BootKeyPage(vm: MainViewModel, target: BootTarget, onImages: () -> Unit, onH
                 }
                 Button(
                     onClick = { brand?.let { vm.bootKey(it, target) } },
-                    enabled = available && hosting && brand != null,
+                    enabled = available && hosting && brand != null && !session.active,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent),
                 ) {
                     Text("TURN ON ${target.label.uppercase()}" + (brand?.let { " (${it.plan(target).label})" } ?: ""))
                 }
-                brand?.note?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
             }
         }
 
+        brand?.note?.let {
+            Panel { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
         Panel {
             Text("Nothing opened?", style = MaterialTheme.typography.titleMedium)
             Text("Many PCs ignore every USB keyboard at start while Fast Boot is on in the BIOS. Open the BIOS once " +
@@ -117,22 +116,16 @@ fun BootKeyPage(vm: MainViewModel, target: BootTarget, onImages: () -> Unit, onH
             TextButton(onClick = onHelp) { Text("HELP") }
         }
 
-        Panel {
+        if (!connected) Panel {
             Text("Key pad", style = MaterialTheme.typography.titleMedium)
-            Text(
-                if (connected) "Every tap goes to the PC at once, also to a running Windows. It stops the automatic " +
-                    "key presses. Use it to move in the boot menu or for a key that is not in the list."
-                else "For moving in the boot menu, or for a key that is not in the list. Connect the keyboard first: " +
-                    "the drive re-connects for about a second.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (!connected) OutlinedButton(
+            Text("For moving in the boot menu, or for a key that is not in the list. It appears with the keyboard: turn the " +
+                "boot key on, or connect only the keyboard. The drive re-connects for about a second.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(
                 onClick = vm::connectKeyboard, enabled = available && hosting && !session.active,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("CONNECT KEYBOARD") }
-            KeyPad(enabled = connected && session.phase != KeyPhase.ADDING, onKey = vm::pressKey)
         }
-
         if (connected && !session.active) Panel {
             Text("The keyboard stays connected until you eject the image. Removing it now re-connects the drive for " +
                 "about a second: do not do it while the PC starts or installs from the phone.",
@@ -164,9 +157,38 @@ fun BootKeyPage(vm: MainViewModel, target: BootTarget, onImages: () -> Unit, onH
     )
 }
 
+/** One row of two buttons, always the same height: PRESS NOW and TURN OFF while on, the computer and TURN ON while off. */
+@Composable
+private fun ActionRow(vm: MainViewModel, s: KeySession, brand: Brand?, target: BootTarget, ready: Boolean) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val size = Modifier.weight(1f).height(52.dp)
+        val inside = PaddingValues(horizontal = 8.dp)
+        if (s.active) {
+            OutlinedButton(
+                onClick = vm::bootKeyNow, enabled = s.phase == KeyPhase.WAIT_RESTART || s.phase == KeyPhase.WAIT_START,
+                modifier = size, contentPadding = inside,
+            ) { Text("PRESS NOW", maxLines = 1) }
+            Button(
+                onClick = vm::stopBootKey, modifier = size, contentPadding = inside,
+                colors = ButtonDefaults.buttonColors(containerColor = Bad, contentColor = Color.White),
+            ) { Text("TURN OFF", maxLines = 1) }
+        } else {
+            OutlinedButton(onClick = { vm.setPickBrand(true) }, modifier = size, contentPadding = inside) {
+                Text(brand?.label ?: "Computer", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Button(
+                onClick = { brand?.let { vm.bootKey(it, target) } }, enabled = ready && brand != null,
+                modifier = size, contentPadding = inside,
+                colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent),
+            ) { Text("TURN ON", maxLines = 1) }
+        }
+    }
+}
+
 @Composable
 private fun StateCard(usb: UsbState?, s: KeySession, available: Boolean, hosting: Boolean, connected: Boolean) {
     val grey = MaterialTheme.colorScheme.onSurfaceVariant
+    // The texts of the states with a keyboard fit into three lines: the card must not change its height then.
     val (title, text, color) = when {
         !available -> Triple("Not available", "This kernel has no USB keyboard support (CONFIG_USB_CONFIGFS_F_HID).", Bad)
         usb == null -> Triple("Reading USB state...", "", grey)
@@ -174,15 +196,14 @@ private fun StateCard(usb: UsbState?, s: KeySession, available: Boolean, hosting
             "image from the list, then come back here.", Warn)
         else -> when (s.phase) {
             KeyPhase.ADDING -> Triple("Connecting the keyboard...", "The drive re-connects for about a second.", Warn)
-            KeyPhase.WAIT_RESTART -> Triple("Restart the PC now", "The PC is running. PhoneDrive presses ${s.plan?.label} " +
-                "as soon as it starts again.", Warn)
-            KeyPhase.WAIT_START -> Triple("Waiting for the PC to start", "If the PC is off, turn it on now. " +
-                "Keep the cable connected.", Warn)
-            KeyPhase.SENDING -> Triple("Pressing ${s.plan?.steps?.getOrNull(s.step)?.key?.label.orEmpty()}",
-                "Look at the PC. When the ${if (s.target == BootTarget.BIOS) "BIOS" else "boot menu"} is open, tap TURN OFF or use " +
-                    "the key pad or the PC's keyboard.", Ok)
-            KeyPhase.DONE -> Triple("Keys sent", "PhoneDrive cannot see the PC's screen. In the boot menu choose the drive " +
-                "that starts with \"PhoneDrv\".", Ok)
+            KeyPhase.WAIT_RESTART -> Triple("Restart the PC now", "PhoneDrive ${s.plan?.will} when it starts again. " +
+                "Is it starting right now? Tap PRESS NOW.", Warn)
+            KeyPhase.WAIT_START -> Triple("Waiting for the PC to start", "Turn the PC on and keep the cable connected. " +
+                "PhoneDrive ${s.plan?.will}.", Warn)
+            KeyPhase.SENDING -> Triple(s.plan?.doing(s.step).orEmpty(), "Look at the PC. " +
+                (if (s.target == BootTarget.BIOS) "BIOS" else "Boot menu") + " open? Go on with the keys below or its own keyboard.", Ok)
+            KeyPhase.DONE -> Triple("Keys sent", "In the boot menu choose the drive that starts with \"PhoneDrv\". " +
+                "PhoneDrive cannot see the PC's screen.", Ok)
             KeyPhase.TIMEOUT -> Triple("The PC did not start", "PhoneDrive stopped waiting after 30 minutes.", Warn)
             KeyPhase.IDLE -> if (connected) Triple("Keyboard connected", "The PC sees the phone as a USB drive and a keyboard.", Ok)
             else Triple("Ready", "The phone becomes a USB keyboard and presses the start key for you. Works with a PC that is " +
@@ -193,9 +214,12 @@ private fun StateCard(usb: UsbState?, s: KeySession, available: Boolean, hosting
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(10.dp).clip(CircleShape).background(color))
             Spacer(Modifier.width(12.dp))
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (text.isNotEmpty()) Text(text, color = grey)
+        if (connected) Text(text, color = grey, minLines = 3, maxLines = 3, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodyMedium)
+        else if (text.isNotEmpty()) Text(text, color = grey)
     }
 }
 
@@ -209,15 +233,16 @@ private fun Panel(content: @Composable () -> Unit) {
     ) { content() }
 }
 
+/** The keys for a menu come first, so they are on the screen without scrolling. */
 private val padRows: List<List<Key>> = listOf(
-    listOf(Key.ESC, Key.TAB, Key.DEL),
+    listOf(Key.ESC, Key.UP, Key.DEL),
+    listOf(Key.LEFT, Key.ENTER, Key.RIGHT),
+    listOf(Key.TAB, Key.DOWN, Key.SPACE),
     listOf(Key.F1, Key.F2, Key.F3, Key.F4),
     listOf(Key.F5, Key.F6, Key.F7, Key.F8),
     listOf(Key.F9, Key.F10, Key.F11, Key.F12),
-    listOf(Key.PAGE_UP, Key.UP, Key.PLUS),
-    listOf(Key.LEFT, Key.ENTER, Key.RIGHT),
-    listOf(Key.PAGE_DOWN, Key.DOWN, Key.MINUS),
-    listOf(Key.SPACE, Key.CTRL_ALT_DEL),
+    listOf(Key.PAGE_UP, Key.PAGE_DOWN, Key.PLUS, Key.MINUS),
+    listOf(Key.CTRL_ALT_DEL),
 )
 
 @Composable

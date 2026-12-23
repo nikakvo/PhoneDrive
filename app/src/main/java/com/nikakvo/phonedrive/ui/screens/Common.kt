@@ -244,6 +244,8 @@ fun HostedNames(
     usb: UsbState,
     withModes: Boolean,
     modifier: Modifier = Modifier,
+    /** 2 = always two lines high, so nothing below moves when the text gets shorter or longer. */
+    minLines: Int = 1,
     prefix: String = "",
     suffix: String = "",
     style: TextStyle = LocalTextStyle.current,
@@ -257,6 +259,7 @@ fun HostedNames(
         text,
         modifier = modifier,
         color = color,
+        minLines = minLines,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
         fontWeight = fontWeight,
