@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SnippetFolder
 import androidx.compose.material.icons.outlined.Usb
+import androidx.compose.material3.DrawerDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +46,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -72,12 +76,14 @@ private val Pink = Color(0xFFF48FB1)
  */
 @Composable
 fun PhoneDriveDrawer(usb: UsbState?, items: List<DrawerItem>, current: String) {
+    // 300 dp for the menu itself: in landscape the camera cutout or the navigation bar at this side comes on top.
+    val side = DrawerDefaults.windowInsets.asPaddingValues().calculateStartPadding(LocalLayoutDirection.current)
     ModalDrawerSheet(
         drawerContainerColor = Color(0xFF0F1312),
         // The container is not a theme colour, so the content colour must be given (else text turns black).
         drawerContentColor = MaterialTheme.colorScheme.onSurface,
         drawerShape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
-        modifier = Modifier.width(300.dp),
+        modifier = Modifier.width(300.dp + side),
     ) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             DrawerHeader(usb)

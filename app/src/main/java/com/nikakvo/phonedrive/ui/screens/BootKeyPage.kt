@@ -37,15 +37,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nikakvo.phonedrive.ui.KeyText
 import com.nikakvo.phonedrive.ui.MainViewModel
 import com.nikakvo.phonedrive.ui.theme.Accent
 import com.nikakvo.phonedrive.ui.theme.Bad
@@ -78,7 +81,7 @@ fun BootKeyPage(vm: MainViewModel, target: BootTarget, onImages: () -> Unit, onH
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        StateCard(usb, session, available, hosting, connected)
+        StateCard(usb, session, brand, available, hosting, connected)
         if (connected) {
             // Above the key pad everything keeps its height, whatever the state: the first tap on the pad turns the
             // boot key off, and the keys must not move under the finger.
@@ -207,41 +210,41 @@ private fun ActionRow(vm: MainViewModel, s: KeySession, brand: Brand?, target: B
 }
 
 @Composable
-private fun StateCard(usb: UsbState?, s: KeySession, available: Boolean, hosting: Boolean, connected: Boolean) {
+private fun StateCard(usb: UsbState?, s: KeySession, brand: Brand?, available: Boolean, hosting: Boolean, connected: Boolean) {
     val grey = MaterialTheme.colorScheme.onSurfaceVariant
-    // The texts of the states with a keyboard fit into three lines: the card must not change its height then.
-    val (title, text, color) = when {
-        !available -> Triple("Not available", "This kernel has no USB keyboard support (CONFIG_USB_CONFIGFS_F_HID).", Bad)
-        usb == null -> Triple("Reading USB state...", "", grey)
-        !hosting -> Triple("Host an image first", "The PC should have something to start from: host an ISO or a bootable " +
-            "image from the list, then come back here.", Warn)
-        else -> when (s.phase) {
-            KeyPhase.ADDING -> Triple("Connecting the keyboard...", "The drive re-connects for about a second.", Warn)
-            KeyPhase.WAIT_RESTART -> Triple("Restart the PC now", "PhoneDrive ${s.plan?.will} when it starts again. " +
-                "Is it starting right now? Tap PRESS NOW.", Warn)
-            KeyPhase.WAIT_START -> Triple("Waiting for the PC to start", "Turn the PC on and keep the cable connected. " +
-                "PhoneDrive ${s.plan?.will}.", Warn)
-            KeyPhase.SENDING -> Triple(s.plan?.doing(s.step).orEmpty(), "Look at the PC. " +
-                (if (s.target == BootTarget.BIOS) "BIOS" else "Boot menu") + " open? Go on with the keys below or its own keyboard.", Ok)
-            KeyPhase.DONE -> Triple("Keys sent", (if (s.target == BootTarget.BIOS) "In the BIOS go on with the keys below or " +
-                "the PC's own keyboard. " else "In the boot menu choose the drive that starts with \"PhoneDrv\". ") +
-                "PhoneDrive cannot see the PC's screen.", Ok)
-            KeyPhase.TIMEOUT -> Triple("The PC did not start", "PhoneDrive stopped waiting after 30 minutes.", Warn)
-            KeyPhase.IDLE -> if (connected) Triple("Keyboard connected", "The PC sees the phone as a USB drive and a keyboard.", Ok)
-            else Triple("Ready", "The phone becomes a USB keyboard and presses the start key for you. Works with a PC that is " +
-                "running and with one that is off. Choose the computer, then tap the button again to turn it on.", grey)
+    val (now, color) = when {
+        !available -> KeyText("Not available", "This kernel has no USB keyboard support (CONFIG_USB_CONFIGFS_F_HID).") to Bad
+        usb == null -> KeyText("Reading USB state...", "") to grey
+        !hosting -> KeyText("Host an image first", "The PC should have something to start from: host an ISO or a bootable " +
+            "image from the list, then come back here.") to Warn
+        s.phase == KeyPhase.IDLE && !connected -> KeyText("Ready", "The phone becomes a USB keyboard and presses the start key " +
+            "for you. Works with a PC that is running and with one that is off. Choose the computer, then tap the button " +
+            "again to turn it on.") to grey
+        else -> KeyText.of(s) to when (s.phase) {
+            KeyPhase.IDLE, KeyPhase.SENDING, KeyPhase.DONE -> Ok
+            else -> Warn
         }
     }
     Panel {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(10.dp).clip(CircleShape).background(color))
-            Spacer(Modifier.width(12.dp))
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box {
+            // With the key pad below, the card must not change its height: every text it can show stands invisible
+            // behind the real one, so there is always room for the longest, whatever the font size and the width.
+            if (connected) KeyText.all(brand).forEach { StateText(it, color, Modifier.alpha(0f).clearAndSetSemantics {}) }
+            StateText(now, color)
         }
-        if (connected) Text(text, color = grey, minLines = 3, maxLines = 3, overflow = TextOverflow.Ellipsis,
+    }
+}
+
+@Composable
+private fun StateText(t: KeyText, dot: Color, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
+            Spacer(Modifier.width(12.dp))
+            Text(t.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        }
+        if (t.text.isNotEmpty()) Text(t.text, color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium)
-        else if (text.isNotEmpty()) Text(text, color = grey)
     }
 }
 
