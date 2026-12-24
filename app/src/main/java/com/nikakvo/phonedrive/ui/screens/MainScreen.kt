@@ -81,6 +81,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -90,7 +91,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nikakvo.phonedrive.data.ChecksumType
@@ -515,7 +515,7 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
             val cdNote = cdromNote(d.img, content, cdCapped)
             AlertDialog(
                 onDismissRequest = { dlg = null },
-                title = { Text("Add to home screen", maxLines = 1) },
+                title = { Text("Add to home screen") },
                 text = {
                     Column {
                         Text("A home screen icon that hosts ${d.img.name} with one tap. Choose the mode:",
@@ -720,24 +720,33 @@ fun StatusRow(usb: UsbState?, fixedHeight: Boolean = false, onClick: () -> Unit)
             if (usb == null) "Reading USB state..." else "Not hosting any images",
             color = color, modifier = Modifier.weight(1f),
         ) else Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            // Two empty lines behind the text keep the height; a text of one line stands in the middle of them.
-            if (fixedHeight) Text("", minLines = 2, modifier = Modifier.clearAndSetSemantics {})
-            HostedNames(
-                usb,
-                prefix = when {
-                    !usb.linked -> "Loaded "
-                    color == Ok -> "Hosting "
-                    else -> linkReason(usb.link).replaceFirstChar { it.uppercase() } + " - "
-                },
-                suffix = if (!usb.linked) " - not visible to the PC" else "",
-                withModes = usb.linked && color == Ok,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.Medium,
-            )
+            // Every text the card can show with these drives stands invisible behind the real one: its height stays the same.
+            if (fixedHeight) StatusWords.all.forEach { w -> StatusNames(usb, w, Modifier.alpha(0f).clearAndSetSemantics {}) }
+            StatusNames(usb, when {
+                !usb.linked -> StatusWords.notVisible
+                color == Ok -> StatusWords.hosting
+                else -> StatusWords.of(usb.link)
+            })
         }
         Icon(Icons.AutoMirrored.Filled.ArrowForward, "Status", tint = color.copy(alpha = 0.8f), modifier = Modifier.size(20.dp))
     }
 }
+
+/** What stands around the names in the status card. */
+private data class StatusWords(val prefix: String, val suffix: String = "", val withModes: Boolean = false) {
+    companion object {
+        val hosting = StatusWords("Hosting ", withModes = true)
+        val notVisible = StatusWords("Loaded ", " - not visible to the PC")
+        fun of(l: Link) = StatusWords(linkReason(l).replaceFirstChar { it.uppercase() } + " - ")
+        val all = listOf(hosting, notVisible) + Link.entries.map(::of)
+    }
+}
+
+@Composable
+private fun StatusNames(usb: UsbState, w: StatusWords, modifier: Modifier = Modifier) = HostedNames(
+    usb, w.withModes, modifier, prefix = w.prefix, suffix = w.suffix,
+    color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium,
+)
 
 /**
  * Icon and colour for a detected content kind (null = not detected yet). The shape tells disc from disk, the
@@ -965,7 +974,7 @@ private fun HostSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 24.dp).padding(top = 2.dp))
             Text(content?.let { rowSummary(img, it, cdCapped) } ?: "Checking...", style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 12.dp))
             if (showDrives) {
                 // Segmented Drive 1 / Drive 2 switch; "swap" when that drive already holds an image.

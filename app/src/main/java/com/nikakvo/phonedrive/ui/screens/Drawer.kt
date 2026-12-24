@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -141,10 +143,11 @@ fun drawerItems(
 
 @Composable
 private fun DrawerHeader(usb: UsbState?) {
-    Box(Modifier.fillMaxWidth().height(230.dp).background(Color(0xFF07181B))) {
-        CircuitArt(Modifier.fillMaxSize())
+    Box(Modifier.fillMaxWidth().heightIn(min = 230.dp).background(Color(0xFF07181B))) {
+        // Some traces start outside the picture: without the clip they show beside it in landscape.
+        CircuitArt(Modifier.matchParentSize().clipToBounds())
         Column(
-            Modifier.align(Alignment.BottomStart).padding(start = 20.dp, end = 20.dp, bottom = 18.dp),
+            Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

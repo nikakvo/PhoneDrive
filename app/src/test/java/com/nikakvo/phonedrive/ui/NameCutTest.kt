@@ -50,8 +50,8 @@ class NameCutTest {
         assertEquals(listOf(20, 30), NameCut.limits(listOf(20, 30)) { it.sum() <= 50 })
     }
 
-    /** Lines of [width] characters that break only at spaces, like the status card: is the text more than two? */
-    private fun twoLines(text: String, width: Int): Boolean {
+    /** Does the text fit into [max] lines of [width] characters that break only at spaces, like the status card? */
+    private fun fits(text: String, width: Int, max: Int = 2): Boolean {
         var lines = 1
         var used = 0
         text.split(' ').forEach { w ->
@@ -59,7 +59,7 @@ class NameCutTest {
             used += (if (used > 0) 1 else 0) + w.length
             while (used > width) { lines++; used -= width }
         }
-        return lines <= 2
+        return lines <= max
     }
 
     @Test fun shortNameNextToALongOneStaysWhole() {
@@ -68,10 +68,21 @@ class NameCutTest {
         listOf(long to short, short to long).forEach { (a, b) ->
             listOf(36, 40, 50, 90).forEach { width ->
                 val n = listOf(a to " (Read-only)", b to " (Writable)")
-                val l = NameCut.limits(n.map { it.first.length }) { twoLines("Hosting " + NameCut.join(n, it), width) }
+                val l = NameCut.limits(n.map { it.first.length }) { fits("Hosting " + NameCut.join(n, it), width) }
                 val text = "Hosting " + NameCut.join(n, l)
-                assertTrue("$width: $text", short in text && twoLines(text, width) && l.max() > 8)
+                assertTrue("$width: $text", short in text && fits(text, width) && l.max() > 8)
             }
+        }
+    }
+
+    @Test fun moreLinesOnlyWhenTheShortestNamesDoNotFit() {
+        val n = listOf("AA-PDT " + "first long name ".repeat(8) + "end-ONE.img" to " (Read-only)", "AC-PDT short.img" to " (Read-only)")
+        (10..60).forEach { width ->
+            val fit = { l: List<Int>, lines: Int -> fits("Hosting " + NameCut.join(n, l), width, lines) }
+            val (l, lines) = NameCut.cut(n.map { it.first.length }, 2, fit)
+            assertTrue("$width: $l $lines", fit(l, lines))
+            if (lines > 2) assertTrue("$width", !fit(listOf(8, 8), lines - 1))
+            if (width >= 36) assertEquals(2, lines)
         }
     }
 

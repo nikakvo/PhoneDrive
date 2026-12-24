@@ -222,7 +222,7 @@ fun FileName(
 }
 
 /**
- * The hosted image(s) in at most two lines, between [prefix] and [suffix]: "a.iso", "a.iso (CD-ROM) + b.img (Writable)".
+ * The hosted image(s) in two lines (more only with a large font), between [prefix] and [suffix]: "a.iso", "a.iso (CD-ROM) + b.img (Writable)".
  * Names that do not fit are cut in the middle, so the end of each name, its mode and the second drive stay visible.
  */
 @Composable
@@ -245,7 +245,8 @@ fun HostedNames(
 
 /**
  * A text with names of these [lengths] in it. [text] makes it with every name cut to its limit. When the whole text
- * does not fit, the limits are measured for the width the text really has, and again when that width changes.
+ * does not fit into [maxLines], the limits are measured for the width the text really has, and again when that width changes. More
+ * lines only when even the shortest names do not fit.
  */
 @Composable
 private fun CutText(
@@ -260,12 +261,13 @@ private fun CutText(
     val measurer = rememberTextMeasurer()
     val whole = text(lengths)
     var limits by remember(whole) { mutableStateOf(lengths) }
+    var lines by remember(whole) { mutableIntStateOf(maxLines) }
     var width by remember(whole) { mutableIntStateOf(-1) }
     Text(
         text(limits),
         modifier = modifier,
         color = color,
-        maxLines = maxLines,
+        maxLines = lines,
         overflow = TextOverflow.Ellipsis,
         fontWeight = fontWeight,
         style = style,
@@ -274,12 +276,16 @@ private fun CutText(
             // Once per width, so this always ends.
             if (on.constraints.maxWidth != width) {
                 width = on.constraints.maxWidth
-                if (r.hasVisualOverflow || limits != lengths) limits = NameCut.limits(lengths) { l ->
-                    !measurer.measure(
-                        text = text(l), style = on.style, overflow = on.overflow, softWrap = on.softWrap,
-                        maxLines = on.maxLines, constraints = on.constraints, layoutDirection = on.layoutDirection,
-                        density = on.density, fontFamilyResolver = on.fontFamilyResolver,
-                    ).hasVisualOverflow
+                if (r.hasVisualOverflow || limits != lengths || lines != maxLines) {
+                    val (l, n) = NameCut.cut(lengths, maxLines) { tryLimits, tryLines ->
+                        !measurer.measure(
+                            text = text(tryLimits), style = on.style, overflow = on.overflow, softWrap = on.softWrap,
+                            maxLines = tryLines, constraints = on.constraints, layoutDirection = on.layoutDirection,
+                            density = on.density, fontFamilyResolver = on.fontFamilyResolver,
+                        ).hasVisualOverflow
+                    }
+                    limits = l
+                    lines = n
                 }
             }
         },

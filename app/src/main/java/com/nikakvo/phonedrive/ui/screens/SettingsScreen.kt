@@ -37,7 +37,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nikakvo.phonedrive.data.Paths
@@ -269,6 +268,6 @@ private fun FolderRow(name: String, icon: androidx.compose.ui.graphics.vector.Im
     ) {
         Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(12.dp))
-        Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(name)
     }
 }

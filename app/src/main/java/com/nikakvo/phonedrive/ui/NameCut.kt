@@ -41,6 +41,20 @@ object NameCut {
         return out
     }
 
+    /**
+     * [limits] for a text of [lines] lines. Where even the shortest names are too long for it (a large font, two drives
+     * with their modes), the text gets as many more lines as it needs, so nothing after the names is lost.
+     */
+    fun cut(lengths: List<Int>, lines: Int, fits: (List<Int>, Int) -> Boolean): Pair<List<Int>, Int> {
+        for (n in lines..lines + MORE_LINES) {
+            val l = limits(lengths) { fits(it, n) }
+            if (fits(l, n)) return l to n
+        }
+        return limits(lengths) { false } to lines + MORE_LINES
+    }
+
+    private const val MORE_LINES = 6
+
     /** The longest limit from [min] to [max] that [ok] takes, [min] when there is none. */
     private fun longest(min: Int, max: Int, ok: (Int) -> Boolean): Int {
         if (max <= min || ok(max)) return maxOf(min, max)
