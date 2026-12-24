@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nikakvo.phonedrive.ui.Busy
@@ -214,24 +215,9 @@ fun FileName(
     style: TextStyle = LocalTextStyle.current,
     color: Color = Color.Unspecified,
 ) {
-    var max by remember(name, prefix, suffix) { mutableIntStateOf(Int.MAX_VALUE) }
-    Text(
-        prefix + NameCut.middle(name, max) + suffix,
-        modifier = modifier,
-        color = color,
-        maxLines = maxLines,
-        overflow = TextOverflow.Ellipsis,
-        fontWeight = fontWeight,
-        style = style,
-        onTextLayout = { r ->
-            if (r.hasVisualOverflow) {
-                // Name characters that fit, minus a little room for the "…" and the suffix; each pass gets
-                // shorter, so this ends.
-                val fit = r.getLineEnd(r.lineCount - 1, visibleEnd = true) - prefix.length - suffix.length
-                val next = minOf(fit, name.length) - 2
-                if (next in 8 until max) max = next
-            }
-        },
+    CutText(
+        listOf(name.length), { prefix + NameCut.middle(name, it[0]) + suffix },
+        modifier = modifier, color = color, maxLines = maxLines, fontWeight = fontWeight, style = style,
     )
 }
 
@@ -244,8 +230,6 @@ fun HostedNames(
     usb: UsbState,
     withModes: Boolean,
     modifier: Modifier = Modifier,
-    /** 2 = always two lines high, so nothing below moves when the text gets shorter or longer. */
-    minLines: Int = 1,
     prefix: String = "",
     suffix: String = "",
     style: TextStyle = LocalTextStyle.current,
@@ -253,22 +237,50 @@ fun HostedNames(
     fontWeight: FontWeight? = null,
 ) {
     val names = usb.drives.map { it.file.substringAfterLast('/') to if (withModes) " (${it.mode?.short})" else "" }
-    var max by remember(names, prefix, suffix) { mutableIntStateOf(Int.MAX_VALUE) }
-    val text = prefix + NameCut.join(names, max) + suffix
+    CutText(
+        names.map { it.first.length }, { prefix + NameCut.join(names, it) + suffix },
+        modifier = modifier, color = color, maxLines = 2, fontWeight = fontWeight, style = style,
+    )
+}
+
+/**
+ * A text with names of these [lengths] in it. [text] makes it with every name cut to its limit. When the whole text
+ * does not fit, the limits are measured for the width the text really has, and again when that width changes.
+ */
+@Composable
+private fun CutText(
+    lengths: List<Int>,
+    text: (List<Int>) -> String,
+    modifier: Modifier,
+    color: Color,
+    maxLines: Int,
+    fontWeight: FontWeight?,
+    style: TextStyle,
+) {
+    val measurer = rememberTextMeasurer()
+    val whole = text(lengths)
+    var limits by remember(whole) { mutableStateOf(lengths) }
+    var width by remember(whole) { mutableIntStateOf(-1) }
     Text(
-        text,
+        text(limits),
         modifier = modifier,
         color = color,
-        minLines = minLines,
-        maxLines = 2,
+        maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
         fontWeight = fontWeight,
         style = style,
         onTextLayout = { r ->
-            if (r.hasVisualOverflow) {
-                val over = text.length - r.getLineEnd(r.lineCount - 1, visibleEnd = true)
-                val next = NameCut.next(names.map { it.first }, max, over + 1)
-                if (next < max) max = next
+            val on = r.layoutInput
+            // Once per width, so this always ends.
+            if (on.constraints.maxWidth != width) {
+                width = on.constraints.maxWidth
+                if (r.hasVisualOverflow || limits != lengths) limits = NameCut.limits(lengths) { l ->
+                    !measurer.measure(
+                        text = text(l), style = on.style, overflow = on.overflow, softWrap = on.softWrap,
+                        maxLines = on.maxLines, constraints = on.constraints, layoutDirection = on.layoutDirection,
+                        density = on.density, fontFamilyResolver = on.fontFamilyResolver,
+                    ).hasVisualOverflow
+                }
             }
         },
     )

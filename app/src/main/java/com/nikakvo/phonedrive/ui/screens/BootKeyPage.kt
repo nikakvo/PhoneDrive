@@ -32,11 +32,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -115,6 +121,13 @@ fun BootKeyPage(vm: MainViewModel, target: BootTarget, onImages: () -> Unit, onH
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton(onClick = onHelp) { Text("HELP") }
         }
+        if (target == BootTarget.BOOT_MENU) Panel {
+            Text("The menu opened, but the image does not start?", style = MaterialTheme.typography.titleMedium)
+            Text("Secure Boot in the BIOS blocks some systems, for example Kali Linux. Turn it off with BIOS setup, start the " +
+                "image, and turn it on again afterwards. If Windows uses BitLocker or device encryption, have its recovery " +
+                "key at hand first: Windows may ask for it.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
 
         if (!connected) Panel {
             Text("Key pad", style = MaterialTheme.typography.titleMedium)
@@ -161,7 +174,9 @@ fun BootKeyPage(vm: MainViewModel, target: BootTarget, onImages: () -> Unit, onH
 @Composable
 private fun ActionRow(vm: MainViewModel, s: KeySession, brand: Brand?, target: BootTarget, ready: Boolean) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        val size = Modifier.weight(1f).height(52.dp)
+        // Room for two lines of a long brand name, also with a large font.
+        val line = with(LocalDensity.current) { MaterialTheme.typography.labelLarge.lineHeight.toDp() }
+        val size = Modifier.weight(1f).height(maxOf(52.dp, line * 2 + 12.dp))
         val inside = PaddingValues(horizontal = 8.dp)
         if (s.active) {
             OutlinedButton(
@@ -174,7 +189,13 @@ private fun ActionRow(vm: MainViewModel, s: KeySession, brand: Brand?, target: B
             ) { Text("TURN OFF", maxLines = 1) }
         } else {
             OutlinedButton(onClick = { vm.setPickBrand(true) }, modifier = size, contentPadding = inside) {
-                Text(brand?.label ?: "Computer", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // The whole name in two lines; where even that is too narrow, the name without the other models.
+                var short by remember(brand, LocalConfiguration.current) { mutableStateOf(false) }
+                Text(
+                    (if (short) brand?.short else brand?.label) ?: "Computer",
+                    textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { if (it.hasVisualOverflow) short = true },
+                )
             }
             Button(
                 onClick = { brand?.let { vm.bootKey(it, target) } }, enabled = ready && brand != null,
@@ -202,7 +223,8 @@ private fun StateCard(usb: UsbState?, s: KeySession, available: Boolean, hosting
                 "PhoneDrive ${s.plan?.will}.", Warn)
             KeyPhase.SENDING -> Triple(s.plan?.doing(s.step).orEmpty(), "Look at the PC. " +
                 (if (s.target == BootTarget.BIOS) "BIOS" else "Boot menu") + " open? Go on with the keys below or its own keyboard.", Ok)
-            KeyPhase.DONE -> Triple("Keys sent", "In the boot menu choose the drive that starts with \"PhoneDrv\". " +
+            KeyPhase.DONE -> Triple("Keys sent", (if (s.target == BootTarget.BIOS) "In the BIOS go on with the keys below or " +
+                "the PC's own keyboard. " else "In the boot menu choose the drive that starts with \"PhoneDrv\". ") +
                 "PhoneDrive cannot see the PC's screen.", Ok)
             KeyPhase.TIMEOUT -> Triple("The PC did not start", "PhoneDrive stopped waiting after 30 minutes.", Warn)
             KeyPhase.IDLE -> if (connected) Triple("Keyboard connected", "The PC sees the phone as a USB drive and a keyboard.", Ok)

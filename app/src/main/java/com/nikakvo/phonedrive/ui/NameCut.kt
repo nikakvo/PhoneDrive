@@ -16,23 +16,42 @@ object NameCut {
         return name.take(head) + "…" + name.takeLast(t)
     }
 
-    /**
-     * Several names in one text: [names] with something after each ("(CD-ROM)"), joined by " + ". Every name is cut
-     * to at most [max] characters.
-     */
-    fun join(names: List<Pair<String, String>>, max: Int): String =
-        names.joinToString(" + ") { (name, after) -> middle(name, max) + after }
+    /** Names are never cut shorter than this. */
+    const val MIN = 8
 
     /**
-     * The next, shorter limit when a text made with [max] was [over] characters too long: the longest limit that
-     * takes at least [over] characters off all [names] together. Ends at 8.
+     * Several names in one text: [names] with something after each ("(CD-ROM)"), joined by " + ". Name i is cut to at
+     * most [limits] i characters.
      */
-    fun next(names: List<String>, max: Int, over: Int): Int {
-        fun total(m: Int) = names.sumOf { minOf(it.length, m) }
-        val now = minOf(max, names.maxOfOrNull { it.length } ?: 0)
-        val target = total(now) - over.coerceAtLeast(1)
-        var m = now - 1
-        while (m > 8 && total(m) > target) m--
-        return m.coerceAtLeast(8)
+    fun join(names: List<Pair<String, String>>, limits: List<Int>): String =
+        names.mapIndexed { i, (name, after) -> middle(name, limits[i]) + after }.joinToString(" + ")
+
+    /**
+     * How long each name may be, so that the text [fits]: names of these [lengths], cut as little as possible. First
+     * one limit for all, so the longest name gives way first; then every name, the shortest first, takes back what
+     * there is still room for. So a short name next to a long one stays whole.
+     */
+    fun limits(lengths: List<Int>, fits: (List<Int>) -> Boolean): List<Int> {
+        if (fits(lengths)) return lengths
+        val all = longest(MIN, lengths.maxOrNull() ?: MIN) { m -> fits(lengths.map { minOf(it, m) }) }
+        val out = lengths.map { minOf(it, all) }.toMutableList()
+        lengths.indices.sortedBy { lengths[it] }.forEach { i ->
+            if (out[i] < lengths[i]) out[i] = longest(out[i], lengths[i]) { m -> fits(out.toList().mapIndexed { k, v -> if (k == i) m else v }) }
+        }
+        return out
+    }
+
+    /** The longest limit from [min] to [max] that [ok] takes, [min] when there is none. */
+    private fun longest(min: Int, max: Int, ok: (Int) -> Boolean): Int {
+        if (max <= min || ok(max)) return maxOf(min, max)
+        var lo = min
+        var hi = max
+        while (hi - lo > 1) {
+            val m = (lo + hi) / 2
+            if (ok(m)) lo = m else hi = m
+        }
+        // Lines break at spaces and hyphens, so a slightly longer name can fit where a shorter one did not.
+        for (m in minOf(max - 1, lo + 6) downTo lo + 1) if (ok(m)) return m
+        return lo
     }
 }

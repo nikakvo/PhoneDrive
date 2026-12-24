@@ -92,7 +92,7 @@ object BootKey {
         val board = add().getOrElse { _session.value = KeySession(); return@exclusive Result.failure(it) }
         val id = "${System.currentTimeMillis()}-${++runNo}"
         // Made by the app, so it can read what root adds. The first line tells a restarted app what runs.
-        logFile.writeText("run=$id ${target.name} ${brandOf(target, plan)?.name}\n")
+        logFile.writeText(KeyLog.head(id, target, brandOf(target, plan)) + "\n")
         runFile.writeText("$id\n")
         current = id
         val script = KeyScripts.runner(plan, id, dir.absolutePath, board.node, board.state, now, board.wasUp, noPc && !board.wasUp)
@@ -128,38 +128,46 @@ object BootKey {
 
     /**
      * After a restart of the app: a script from before may still wait for the PC (it runs outside the app). Shows it
-     * again and follows it, so the button is green and can turn it off. Only when that process is really there.
+     * again and follows it, so the button is green and can turn it off. Only when that process is really there. When it
+     * has ended meanwhile, shows how: keys sent, or the PC did not start.
      */
     suspend fun adopt() {
         if (current.isNotEmpty() || _session.value.active) return
         val id = runCatching { runFile.readText().trim() }.getOrDefault("")
-        val head = runCatching { logFile.readLines() }.getOrDefault(emptyList()).firstOrNull().orEmpty().split(' ')
-        val target = BootTarget.entries.firstOrNull { it.name == head.getOrNull(1) } ?: return
-        val plan = Brand.of(head.getOrNull(2))?.plan(target) ?: return
-        if (id.isEmpty() || head[0] != "run=$id" || !alive(id)) return
+        if (id.isEmpty()) return
+        // Asked before the log is read: a script that ends in between has written its last line by then.
+        val there = alive(id)
+        val log = KeyLog.of(readLog())
+        if (log == null || log.id != id) return
+        if (!there) {
+            // It ended while the app was away. Say how, or nothing when it was cut off.
+            log.end?.let { _session.value = KeySession(it, log.target, log.plan) }
+            return
+        }
         current = id
-        _session.value = KeySession(KeyPhase.ADDING, target, plan)
+        _session.value = KeySession(KeyPhase.ADDING, log.target, log.plan)
         runner = PhoneDriveApp.appScope.launch {
             var seen = 1
             var ended = false
             var tick = 0
             while (current == id) {
-                val lines = runCatching { logFile.readLines() }.getOrDefault(emptyList())
+                // Every 3 s: is it still there? Never show "on" for a script that is gone.
+                val gone = ++tick % 15 == 0 && !alive(id)
+                val lines = readLog()
                 lines.drop(seen).forEach { if (report(it)) ended = true }
                 seen = maxOf(seen, lines.size)
-                if (ended || lines.lastOrNull() == "end=stopped") break
-                // Every 3 s: is it still there? Never show "on" for a script that is gone.
-                if (++tick % 15 == 0 && !alive(id)) break
+                if (ended || gone || lines.lastOrNull() == "end=stopped") break
                 delay(200)
             }
             if (!ended && current == id) _session.value = KeySession()
         }
     }
 
+    private fun readLog(): List<String> = runCatching { logFile.readLines() }.getOrDefault(emptyList())
+
     /** The script of run [id] is a living process: its command line holds the id. */
     private suspend fun alive(id: String): Boolean {
-        val pid = runCatching { logFile.readLines() }.getOrDefault(emptyList())
-            .firstOrNull { it.startsWith("pid=") }?.removePrefix("pid=")?.toIntOrNull() ?: return false
+        val pid = KeyLog.of(readLog())?.pid ?: return false
         return RootShell.run("grep -qF ${RootShell.q(id)} /proc/$pid/cmdline 2>/dev/null").ok
     }
 

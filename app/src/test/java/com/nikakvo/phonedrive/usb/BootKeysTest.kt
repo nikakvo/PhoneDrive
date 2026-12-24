@@ -54,6 +54,25 @@ class BootKeysTest {
         q.update(st("not attached", "1", udc = ""), 21000); assertEquals(false, q.noPc(30000))
     }
 
+    @Test fun shortBrandNames() {
+        assertEquals("Lenovo IdeaPad", Brand.LENOVO_IDEAPAD.short)
+        assertEquals("Gigabyte", Brand.GIGABYTE.short)
+        assertEquals("MSI", Brand.MSI.short)
+        assertEquals(Brand.entries.size, Brand.entries.map { it.short }.toSet().size)
+    }
+
+    @Test fun logTellsARestartedAppWhatHappened() {
+        val head = KeyLog.head("17-1", BootTarget.BIOS, Brand.HP)
+        val run = KeyLog("17-1", BootTarget.BIOS, Brand.HP.bios, 4711, null)
+        assertEquals(run, KeyLog.of(listOf(head, "pid=4711", "phase=restart", "phase=start", "phase=send:0")))
+        assertEquals(run.copy(end = KeyPhase.DONE), KeyLog.of(listOf(head, "pid=4711", "phase=send:0", "phase=send:1", "end=done")))
+        assertEquals(run.copy(end = KeyPhase.TIMEOUT), KeyLog.of(listOf(head, "pid=4711", "phase=start", "end=timeout")))
+        assertEquals(null, KeyLog.of(listOf(head, "pid=4711", "end=stopped"))?.end)
+        assertEquals(null, KeyLog.of(listOf(head))?.pid)
+        listOf(emptyList(), listOf(""), listOf("pid=1"), listOf("run= BIOS HP"), listOf("run=1 BIOS null"), listOf("run=1"))
+            .forEach { assertEquals(null, KeyLog.of(it)) }
+    }
+
     @Test fun storedBrand() {
         assertEquals(Brand.DELL, Brand.of("DELL"))
         assertEquals(null, Brand.of(""))

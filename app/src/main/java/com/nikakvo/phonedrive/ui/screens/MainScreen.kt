@@ -88,6 +88,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -718,20 +719,22 @@ fun StatusRow(usb: UsbState?, fixedHeight: Boolean = false, onClick: () -> Unit)
         if (usb == null || !usb.loaded) Text(
             if (usb == null) "Reading USB state..." else "Not hosting any images",
             color = color, modifier = Modifier.weight(1f),
-        ) else HostedNames(
-            usb,
-            modifier = Modifier.weight(1f),
-            minLines = if (fixedHeight) 2 else 1,
-            prefix = when {
-                !usb.linked -> "Loaded "
-                color == Ok -> "Hosting "
-                else -> linkReason(usb.link).replaceFirstChar { it.uppercase() } + " - "
-            },
-            suffix = if (!usb.linked) " - not visible to the PC" else "",
-            withModes = usb.linked && color == Ok,
-            color = MaterialTheme.colorScheme.onSurface,
-            fontWeight = FontWeight.Medium,
-        )
+        ) else Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            // Two empty lines behind the text keep the height; a text of one line stands in the middle of them.
+            if (fixedHeight) Text("", minLines = 2, modifier = Modifier.clearAndSetSemantics {})
+            HostedNames(
+                usb,
+                prefix = when {
+                    !usb.linked -> "Loaded "
+                    color == Ok -> "Hosting "
+                    else -> linkReason(usb.link).replaceFirstChar { it.uppercase() } + " - "
+                },
+                suffix = if (!usb.linked) " - not visible to the PC" else "",
+                withModes = usb.linked && color == Ok,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Medium,
+            )
+        }
         Icon(Icons.AutoMirrored.Filled.ArrowForward, "Status", tint = color.copy(alpha = 0.8f), modifier = Modifier.size(20.dp))
     }
 }

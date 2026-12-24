@@ -39,29 +39,45 @@ class NameCutTest {
 
     @Test fun joinKeepsTheModes() {
         val n = listOf("Kali - 2026.3 - Installer.iso" to " (CD-ROM)", "drivers.img" to " (Writable)")
-        assertEquals("Kali - 2026.3 - Installer.iso (CD-ROM) + drivers.img (Writable)", NameCut.join(n, Int.MAX_VALUE))
-        assertEquals("Kali - 2…aller.iso (CD-ROM) + drivers.img (Writable)", NameCut.join(n, 18))
+        assertEquals("Kali - 2026.3 - Installer.iso (CD-ROM) + drivers.img (Writable)", NameCut.join(n, listOf(99, 99)))
+        assertEquals("Kali - 2…aller.iso (CD-ROM) + drivers.img (Writable)", NameCut.join(n, listOf(18, 99)))
     }
 
-    @Test fun twoLongNamesShareTheCut() {
-        // 131 and 133 characters, 190 too many: about 37 are left for each, not 8.
-        val names = listOf("a".repeat(131), "b".repeat(133))
-        assertEquals(37, NameCut.next(names, Int.MAX_VALUE, 190))
-        // A short name next to a long one stays whole.
-        assertEquals(70, NameCut.next(listOf("a".repeat(100), "b".repeat(20)), Int.MAX_VALUE, 30))
+    @Test fun twoLongNamesShareTheRoom() {
+        val l = NameCut.limits(listOf(131, 133)) { it.sum() <= 74 }
+        assertEquals(74, l.sum())
+        assertTrue("$l", l.all { it >= 36 })
+        assertEquals(listOf(20, 30), NameCut.limits(listOf(20, 30)) { it.sum() <= 50 })
     }
 
-    @Test fun nextLimitAlwaysGetsShorterAndEnds() {
-        val names = listOf("a".repeat(90), "b".repeat(80))
-        var max = Int.MAX_VALUE
-        var steps = 0
-        while (true) {
-            val n = NameCut.next(names, max, 5)
-            if (n >= max) break
-            assertTrue(names.maxOf { NameCut.middle(it, n).length } <= n)
-            max = n; steps++
+    /** Lines of [width] characters that break only at spaces, like the status card: is the text more than two? */
+    private fun twoLines(text: String, width: Int): Boolean {
+        var lines = 1
+        var used = 0
+        text.split(' ').forEach { w ->
+            if (used > 0 && used + 1 + w.length > width) { lines++; used = 0 }
+            used += (if (used > 0) 1 else 0) + w.length
+            while (used > width) { lines++; used -= width }
         }
-        assertEquals(8, max)
-        assertTrue(steps < 100)
+        return lines <= 2
+    }
+
+    @Test fun shortNameNextToALongOneStaysWhole() {
+        val long = "AA-PDT first long name " + "part 01 first long name ".repeat(4) + "end-ONE.img"
+        val short = "AC-PDT short.img"
+        listOf(long to short, short to long).forEach { (a, b) ->
+            listOf(36, 40, 50, 90).forEach { width ->
+                val n = listOf(a to " (Read-only)", b to " (Writable)")
+                val l = NameCut.limits(n.map { it.first.length }) { twoLines("Hosting " + NameCut.join(n, it), width) }
+                val text = "Hosting " + NameCut.join(n, l)
+                assertTrue("$width: $text", short in text && twoLines(text, width) && l.max() > 8)
+            }
+        }
+    }
+
+    @Test fun limitsEndAtTheShortestCut() {
+        assertEquals(listOf(8, 5), NameCut.limits(listOf(90, 5)) { false })
+        assertEquals(listOf(5, 6), NameCut.limits(listOf(5, 6)) { false })
+        assertEquals(emptyList<Int>(), NameCut.limits(emptyList()) { false })
     }
 }

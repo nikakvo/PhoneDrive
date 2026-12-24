@@ -71,10 +71,39 @@ enum class Brand(val label: String, val bootMenu: KeyPlan, val bios: KeyPlan, va
         "Samsung laptops from before 2012 use Esc for the boot menu: use the key pad."),
     TOSHIBA("Toshiba, Dynabook", KeyPlan.tap(Key.F12), KeyPlan.tap(Key.F2));
 
+    /** The name without the other models, for a narrow button: "Lenovo IdeaPad", "ASUS desktop". */
+    val short: String get() = label.substringBefore(',').substringBefore(" (")
+
     fun plan(t: BootTarget) = if (t == BootTarget.BOOT_MENU) bootMenu else bios
 
     companion object {
         fun of(name: String?): Brand? = entries.firstOrNull { it.name == name }
+    }
+}
+
+/**
+ * What [KeyScripts.LOG_FILE] says about one run: the first line is from the app ([head]), the others are what the
+ * script reported. [end] = how it ended by itself, null while it runs, when it was stopped or cut off.
+ */
+data class KeyLog(val id: String, val target: BootTarget, val plan: KeyPlan, val pid: Int?, val end: KeyPhase?) {
+    companion object {
+        fun head(id: String, target: BootTarget, brand: Brand?) = "run=$id ${target.name} ${brand?.name}"
+
+        fun of(lines: List<String>): KeyLog? {
+            val head = lines.firstOrNull().orEmpty().split(' ')
+            val id = head[0].takeIf { it.startsWith("run=") }?.removePrefix("run=")?.ifEmpty { null } ?: return null
+            val target = BootTarget.entries.firstOrNull { it.name == head.getOrNull(1) } ?: return null
+            val plan = Brand.of(head.getOrNull(2))?.plan(target) ?: return null
+            return KeyLog(
+                id, target, plan,
+                pid = lines.firstOrNull { it.startsWith("pid=") }?.removePrefix("pid=")?.toIntOrNull(),
+                end = when (lines.last()) {
+                    "end=done" -> KeyPhase.DONE
+                    "end=timeout" -> KeyPhase.TIMEOUT
+                    else -> null
+                },
+            )
+        }
     }
 }
 

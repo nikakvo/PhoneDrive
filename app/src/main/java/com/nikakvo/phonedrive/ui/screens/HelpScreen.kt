@@ -170,11 +170,19 @@ private val sections = listOf(
                 "5. In the boot menu choose the drive that starts with PhoneDrv - with the PC's keyboard or the key pad on the phone."
         ),
         Block.Rows(listOf(
+            "The kernel must support it" to "The phone's kernel needs the USB keyboard function (built with " +
+                "CONFIG_USB_CONFIGFS_F_HID). Current GKI kernels (5.15 and newer) have it, older or custom ones may not. Without it " +
+                "the Boot menu page says \"Not available\" and only Boot key is missing: hosting images works as always. To check, " +
+                "see \"Does the kernel support Boot key?\" in Manual commands.",
             "Fast Boot must be off" to "With Fast Boot (Ultra Fast Boot) on, many PCs ignore every USB keyboard at start. " +
                 "Turn it off once in the BIOS, with the PC's own keyboard.",
             "The boot menu does not open" to "It may be turned off in the BIOS. Use BIOS setup and look for an option such as " +
                 "\"F12 Boot Menu\" (Acer), or put the USB drive first in the boot order there. PhoneDrive cannot see the PC's " +
                 "screen, so it cannot know which menu opened.",
+            "The menu opens, but the image does not start" to "Secure Boot in the BIOS lets only signed systems start, and some " +
+                "Linux images are not (Kali, for example). Open BIOS setup, turn Secure Boot off and start again from the phone. " +
+                "Turn it on again afterwards, unless the system you installed needs it off. If Windows uses BitLocker or device " +
+                "encryption, have its recovery key at hand before you change it: Windows may ask for the key.",
             "Without a key, from Windows" to "Hold Shift and click Restart, then \"Use a device\" (boot menu), or Troubleshoot - " +
                 "Advanced options - UEFI Firmware Settings (BIOS).",
             "Keys by brand" to "They come from the makers' support pages where these name them, but models differ. " +
@@ -253,6 +261,7 @@ private val sections = listOf(
             "Most Linux ISOs (Kali, Ubuntu, Debian, Fedora...) are hybrid images and boot directly - no Rufus " +
                 "needed. Put the .iso in the images folder and host it as Read-only USB or CD-ROM."
         ),
+        Block.P("If a PC refuses to start one, turn Secure Boot off in its BIOS: not every Linux is signed for it (Kali is not)."),
     )),
     Section("Status, speed and notification", listOf(
         Block.P(
@@ -325,6 +334,8 @@ private val sections = listOf(
             "Status says the link keeps dropping" to "Try another cable or port. Apps or modules that switch USB " +
                 "debugging or the USB mode on and off when a PC is plugged in can also make the link drop.",
             "CD drive is empty" to "The image is not an ISO 9660/UDF image. Host it as Read-only USB instead.",
+            "The PC does not start from the drive" to "Secure Boot may block the image: see \"The menu opens, but the image does " +
+                "not start\" in the Boot key section.",
             "CD-ROM boot stops part way" to "The image is bigger than 2.3 GB and this kernel shows only that much in " +
                 "CD-ROM mode. Host it as Read-only USB, or use a kernel without this limit.",
             "Cannot eject" to "If the PC locks the drive, PhoneDrive still ejects it: kernels with forced_eject free " +
@@ -361,6 +372,8 @@ private val sections = listOf(
         Block.Cmd("Show the hosted image", "su -c '/system/bin/cat /config/usb_gadget/g1/functions/mass_storage.0/lun.0/file'"),
         Block.Cmd("Show the drive name the PC sees", "su -c '/system/bin/cat /config/usb_gadget/g1/functions/mass_storage.0/lun.0/inquiry_string'"),
         Block.Cmd("Show the image on Drive 2", "su -c '/system/bin/cat /config/usb_gadget/g1/functions/mass_storage.0/lun.1/file'"),
+        Block.Cmd("Does the kernel support Boot key? (=y or =m: yes; \"is not set\" or nothing: no)",
+            "su -c '/system/bin/zcat /proc/config.gz | /system/bin/grep CONFIG_USB_CONFIGFS_F_HID'"),
         Block.Cmd("Is the keyboard connected? (hid.phonedrive in the list)", "su -c '/system/bin/ls /config/usb_gadget/g1/configs/b.1'"),
         Block.Cmd("Show the USB speed the phone offers", "su -c '/system/bin/cat /config/usb_gadget/g1/max_speed'"),
         Block.Cmd("Is Fast writes on? (1 = on)", "su -c '/system/bin/cat /config/usb_gadget/g1/functions/mass_storage.0/lun.0/nofua'"),

@@ -71,6 +71,7 @@ Kotlin and Jetpack Compose. No code or graphics from DriveDroid are used.
 - Android 10 or newer
 - For Boot key: a kernel with the USB keyboard function (`CONFIG_USB_CONFIGFS_F_HID`, in every current GKI kernel), and
   Fast Boot turned off in the PC's BIOS
+- For systems that are not signed for Secure Boot (Kali Linux, for example): Secure Boot turned off in the PC's BIOS
 - A USB data cable (a USB 3 cable and port make copying much faster)
 
 Developed and tested on a Poco F6 Pro (HyperOS, Android 16, Qualcomm). Other phones with a configfs USB gadget
