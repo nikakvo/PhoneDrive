@@ -95,6 +95,19 @@ PhoneDrive never checks for updates by itself (it has no internet permission): "
 opens the latest release page in your browser, or let [Obtainium](https://github.com/ImranR98/Obtainium) watch
 this repository for you.
 
+### Android developer verification (from 2027)
+
+Google is adding developer verification to certified Android devices. Since 30 September 2026 it applies only to apps installed from participating app stores in Brazil, Indonesia, Singapore and Thailand; in 2027 Google expands it worldwide to all apps. PhoneDrive's developer is not registered with Google's developer verification, so once it applies on your phone, PhoneDrive can be installed only after a one-time setup that Google calls the **advanced flow** ([Google's description](https://android-developers.googleblog.com/2026/03/android-developer-verification.html), [FAQ](https://developer.android.com/developer-verification/guides/faq)):
+
+1. Turn on Developer options (usually Settings -> About phone -> tap "Build number" seven times; the name differs on some phones).
+2. Start the advanced flow and confirm that nobody is talking you into it (a short check against scam calls).
+3. Restart the phone and unlock it again.
+4. Wait the one-time protective period of one day, then come back and confirm with your fingerprint, face unlock or PIN.
+5. Choose whether installs from unverified developers stay allowed for 7 days or indefinitely.
+6. Open the PhoneDrive APK. Android still shows a warning that the app comes from an unverified developer: tap **Install anyway**.
+
+Developer options can be turned off again afterwards; the setting stays. Updates of such apps need the advanced flow to stay enabled. Installing with `adb install PhoneDrive-<version>.apk` from a computer is not affected and has no waiting period.
+
 ## How it works
 
 PhoneDrive writes the image path and the `ro`/`cdrom` flags to the mass storage LUN in

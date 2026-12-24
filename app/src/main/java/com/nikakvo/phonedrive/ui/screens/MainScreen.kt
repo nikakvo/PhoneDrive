@@ -26,6 +26,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Check
@@ -91,6 +93,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -418,13 +421,22 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
         is Dlg.Rename -> {
             var name by remember(d) { mutableStateOf(d.img.name) }
             val target = com.nikakvo.phonedrive.ui.RenameName.target(name, d.img.name)
-            val valid = target != null
+            val rename = { target?.let { vm.rename(d.img, it) }; dlg = null }
             PdDialog(
                 onDismissRequest = { dlg = null },
                 title = { Text("Rename image") },
-                text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("File name") }) },
+                text = {
+                    // In landscape the keyboard covers the buttons: its own Done key renames too.
+                    OutlinedTextField(
+                        name, { name = it }, singleLine = true, label = { Text("File name") },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = {
+                            if (target != null) rename() else defaultKeyboardAction(ImeAction.Done)
+                        }),
+                    )
+                },
                 confirmButton = {
-                    TextButton(enabled = valid, onClick = { target?.let { vm.rename(d.img, it) }; dlg = null }) { Text("RENAME") }
+                    TextButton(enabled = target != null, onClick = rename) { Text("RENAME") }
                 },
                 dismissButton = { TextButton(onClick = { dlg = null }) { Text("CANCEL") } },
             )

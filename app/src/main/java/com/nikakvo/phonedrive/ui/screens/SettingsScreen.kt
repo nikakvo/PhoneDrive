@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CreateNewFolder
@@ -33,6 +35,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nikakvo.phonedrive.data.Paths
@@ -230,6 +233,8 @@ private fun NewFolderDialog(existing: List<String>, onDismiss: () -> Unit, onCre
         existing.any { it.equals(trimmed, ignoreCase = true) } -> "A folder with this name already exists"
         else -> null
     }
+    val valid = trimmed.isNotEmpty() && problem == null
+    val create = { onCreate(trimmed) { error = it } }
     PdDialog(
         onDismissRequest = onDismiss,
         title = { Text("New folder") },
@@ -241,10 +246,13 @@ private fun NewFolderDialog(existing: List<String>, onDismiss: () -> Unit, onCre
                 singleLine = true,
                 isError = problem != null || error != null,
                 supportingText = { (problem ?: error)?.let { Text(it) } },
+                // In landscape the keyboard covers the buttons: its own Done key creates the folder too.
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (valid) create() else defaultKeyboardAction(ImeAction.Done) }),
             )
         },
         confirmButton = {
-            TextButton(enabled = trimmed.isNotEmpty() && problem == null, onClick = { onCreate(trimmed) { error = it } }) {
+            TextButton(enabled = valid, onClick = create) {
                 Text("CREATE")
             }
         },
