@@ -16,13 +16,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -65,9 +62,10 @@ import com.nikakvo.phonedrive.usb.UsbState
 /**
  * Boot menu / BIOS setup on the main screen, in the place of the image list: the phone is a USB keyboard and presses
  * the key for [target] when the PC starts. [onImages] goes back to the list, [onHelp] opens Help.
+ * [top] = what scrolls above the page in a low window.
  */
 @Composable
-fun BootKeyPage(vm: MainViewModel, target: BootTarget, onImages: () -> Unit, onHelp: () -> Unit) {
+fun BootKeyPage(vm: MainViewModel, target: BootTarget, top: (@Composable () -> Unit)?, onImages: () -> Unit, onHelp: () -> Unit) {
     val usb by vm.usb.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val session by vm.keySession.collectAsStateWithLifecycle()
@@ -77,86 +75,89 @@ fun BootKeyPage(vm: MainViewModel, target: BootTarget, onImages: () -> Unit, onH
     val hosting = usb?.loaded == true && usb?.linked == true
     val connected = usb?.keyboard == true
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        StateCard(usb, session, brand, available, hosting, connected)
-        if (connected) {
-            // Above the key pad everything keeps its height, whatever the state: the first tap on the pad turns the
-            // boot key off, and the keys must not move under the finger.
-            ActionRow(vm, session, brand, target, ready = available && hosting)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        top?.invoke()
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            StateCard(usb, session, brand, available, hosting, connected)
+            if (connected) {
+                // Above the key pad everything keeps its height, whatever the state: the first tap on the pad turns the
+                // boot key off, and the keys must not move under the finger.
+                ActionRow(vm, session, brand, target, ready = available && hosting)
+                Panel {
+                    KeyPad(enabled = session.phase != KeyPhase.ADDING, onKey = vm::pressKey)
+                    Text("Every tap goes to the PC at once, also to a running Windows. It stops the automatic key presses.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            } else {
+                if (available && usb != null && !hosting) OutlinedButton(onClick = onImages, modifier = Modifier.fillMaxWidth()) {
+                    Text("SHOW IMAGES")
+                }
+                Panel {
+                    Column(Modifier.fillMaxWidth().clickable { vm.setPickBrand(true) }.padding(vertical = 4.dp)) {
+                        Text("Computer", style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(brand?.label ?: "Tap to choose the brand", style = MaterialTheme.typography.titleMedium,
+                            color = if (brand == null) Accent else MaterialTheme.colorScheme.onSurface)
+                    }
+                    Button(
+                        onClick = { brand?.let { vm.bootKey(it, target) } },
+                        enabled = available && hosting && brand != null && !session.active,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent),
+                    ) {
+                        Text("TURN ON ${target.label.uppercase()}" + (brand?.let { " (${it.plan(target).label})" } ?: ""),
+                            textAlign = TextAlign.Center)
+                    }
+                }
+            }
+
+            brand?.note?.let {
+                Panel { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
             Panel {
-                KeyPad(enabled = session.phase != KeyPhase.ADDING, onKey = vm::pressKey)
-                Text("Every tap goes to the PC at once, also to a running Windows. It stops the automatic key presses.",
+                Text("Nothing opened?", style = MaterialTheme.typography.titleMedium)
+                Text("Many PCs ignore every USB keyboard at start while Fast Boot is on in the BIOS. Open the BIOS once " +
+                    "with the PC's own keyboard, turn Fast Boot off and the boot menu on, then try again. If Windows " +
+                    "still starts, hold Shift and click Restart, then Troubleshoot, Advanced options, UEFI Firmware Settings.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = onHelp) { Text("HELP") }
+            }
+            if (target == BootTarget.BOOT_MENU) Panel {
+                Text("The menu opened, but the image does not start?", style = MaterialTheme.typography.titleMedium)
+                Text("Secure Boot in the BIOS blocks some systems, for example Kali Linux. Turn it off with BIOS setup, start the " +
+                    "image, and turn it on again afterwards. If Windows uses BitLocker or device encryption, have its recovery " +
+                    "key at hand first: Windows may ask for it.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        } else {
-            if (available && usb != null && !hosting) OutlinedButton(onClick = onImages, modifier = Modifier.fillMaxWidth()) {
-                Text("SHOW IMAGES")
-            }
-            Panel {
-                Column(Modifier.fillMaxWidth().clickable { vm.setPickBrand(true) }.padding(vertical = 4.dp)) {
-                    Text("Computer", style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(brand?.label ?: "Tap to choose the brand", style = MaterialTheme.typography.titleMedium,
-                        color = if (brand == null) Accent else MaterialTheme.colorScheme.onSurface)
-                }
-                Button(
-                    onClick = { brand?.let { vm.bootKey(it, target) } },
-                    enabled = available && hosting && brand != null && !session.active,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent),
-                ) {
-                    Text("TURN ON ${target.label.uppercase()}" + (brand?.let { " (${it.plan(target).label})" } ?: ""),
-                        textAlign = TextAlign.Center)
-                }
-            }
-        }
 
-        brand?.note?.let {
-            Panel { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        }
-        Panel {
-            Text("Nothing opened?", style = MaterialTheme.typography.titleMedium)
-            Text("Many PCs ignore every USB keyboard at start while Fast Boot is on in the BIOS. Open the BIOS once " +
-                "with the PC's own keyboard, turn Fast Boot off and the boot menu on, then try again. If Windows " +
-                "still starts, hold Shift and click Restart, then Troubleshoot, Advanced options, UEFI Firmware Settings.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = onHelp) { Text("HELP") }
-        }
-        if (target == BootTarget.BOOT_MENU) Panel {
-            Text("The menu opened, but the image does not start?", style = MaterialTheme.typography.titleMedium)
-            Text("Secure Boot in the BIOS blocks some systems, for example Kali Linux. Turn it off with BIOS setup, start the " +
-                "image, and turn it on again afterwards. If Windows uses BitLocker or device encryption, have its recovery " +
-                "key at hand first: Windows may ask for it.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-
-        if (!connected) Panel {
-            Text("Key pad", style = MaterialTheme.typography.titleMedium)
-            Text("For moving in the boot menu, or for a key that is not in the list. It appears with the keyboard: turn the " +
-                "boot key on, or connect only the keyboard. The drive re-connects for about a second.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedButton(
-                onClick = vm::connectKeyboard, enabled = available && hosting && !session.active,
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("CONNECT KEYBOARD") }
-        }
-        if (connected && !session.active) Panel {
-            Text("The keyboard stays connected until you eject the image. Removing it now re-connects the drive for " +
-                "about a second: do not do it while the PC starts or installs from the phone.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedButton(onClick = vm::removeKeyboard, modifier = Modifier.fillMaxWidth()) { Text("REMOVE KEYBOARD") }
+            if (!connected) Panel {
+                Text("Key pad", style = MaterialTheme.typography.titleMedium)
+                Text("For moving in the boot menu, or for a key that is not in the list. It appears with the keyboard: turn the " +
+                    "boot key on, or connect only the keyboard. The drive re-connects for about a second.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(
+                    onClick = vm::connectKeyboard, enabled = available && hosting && !session.active,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("CONNECT KEYBOARD") }
+            }
+            if (connected && !session.active) Panel {
+                Text("The keyboard stays connected until you eject the image. Removing it now re-connects the drive for " +
+                    "about a second: do not do it while the PC starts or installs from the phone.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(onClick = vm::removeKeyboard, modifier = Modifier.fillMaxWidth()) { Text("REMOVE KEYBOARD") }
+            }
         }
     }
 
-    if (choosing) AlertDialog(
+    if (choosing) PdDialog(
         onDismissRequest = { vm.setPickBrand(false) },
         title = { Text("Computer") },
         text = {
-            LazyColumn(Modifier.heightIn(max = 440.dp)) {
-                items(Brand.entries) { b ->
+            Column {
+                Brand.entries.forEach { b ->
                     val pick = { vm.setBootBrand(b); vm.setPickBrand(false) }
                     Row(Modifier.fillMaxWidth().clickable(onClick = pick).padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically) {

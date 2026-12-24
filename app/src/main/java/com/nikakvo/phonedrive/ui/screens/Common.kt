@@ -1,7 +1,9 @@
 package com.nikakvo.phonedrive.ui.screens
 
 import android.content.ClipData
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -11,11 +13,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -23,6 +28,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -33,6 +39,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -94,9 +101,44 @@ fun PdTopBar(
     )
 }
 
+/**
+ * Every dialog of the app. Icon, title and content scroll together and the buttons always stay: in landscape or with a
+ * large font nothing is out of reach, however long the content is. No scrolling or lazy list inside [text].
+ */
+@Composable
+fun PdDialog(
+    onDismissRequest: () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: (@Composable () -> Unit)? = null,
+    icon: (@Composable () -> Unit)? = null,
+    title: (@Composable () -> Unit)? = null,
+    scroll: ScrollState = rememberScrollState(),
+    text: @Composable () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        confirmButton = confirmButton,
+        dismissButton = dismissButton,
+        text = {
+            Column(Modifier.verticalScroll(scroll)) {
+                if (icon != null) Box(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 16.dp)) { icon() }
+                if (title != null) Box(
+                    Modifier.align(if (icon != null) Alignment.CenterHorizontally else Alignment.Start).padding(bottom = 16.dp),
+                ) {
+                    CompositionLocalProvider(
+                        LocalContentColor provides AlertDialogDefaults.titleContentColor,
+                        LocalTextStyle provides MaterialTheme.typography.headlineSmall,
+                    ) { title() }
+                }
+                text()
+            }
+        },
+    )
+}
+
 @Composable
 fun BusyDialog(busy: Busy, onCancel: () -> Unit) {
-    AlertDialog(
+    PdDialog(
         onDismissRequest = {},
         confirmButton = {
             if (busy.cancellable) TextButton(onClick = onCancel) { Text("CANCEL") }

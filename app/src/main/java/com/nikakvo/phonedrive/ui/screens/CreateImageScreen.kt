@@ -12,7 +12,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -198,7 +197,7 @@ fun CreateImageScreen(vm: MainViewModel, onBack: () -> Unit) {
     }
 
     createdImg?.let { img ->
-        AlertDialog(
+        PdDialog(
             onDismissRequest = { createdImg = null; onBack() },
             title = { Text("Image created") },
             text = {

@@ -101,6 +101,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** One-shot messages for the snackbar. */
     private val _messages = Channel<String>(Channel.BUFFERED)
     val messages = _messages.receiveAsFlow()
+    /** A file name for a message: long ones are cut in the middle, or they push the message off a low screen. */
+    private fun short(name: String) = NameCut.middle(name, 40)
+
     private fun say(text: String?) { if (!text.isNullOrBlank()) _messages.trySend(text) }
 
     init {
@@ -193,7 +196,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (exp == null) {
                 val lists = _images.value.filter { Detect.isChecksumFile(it.name) }.map { it.name }
                 if (lists.isEmpty()) {
-                    say("No checksum for ${img.name} found. Put the official SHA256SUMS (or ${img.name}.sha256) into the same folder.")
+                    say("No checksum found for ${short(img.name)}. Put the official SHA256SUMS, or a .sha256 file with the name of the image, into the same folder.")
                     return@launch
                 }
                 // No line has this name (the image was renamed after download): calculate the checksum once and
@@ -225,7 +228,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun host(img: ImageFile, mode: HostMode, lun: Int = 0) {
         viewModelScope.launch {
             HostController.host(getApplication(), img.rootPath, mode, lun)
-                .onSuccess { warn -> say(warn ?: "Hosting ${img.name} (${mode.short}" + (if (lun > 0) ", Drive ${lun + 1})" else ")")) }
+                .onSuccess { warn -> say(warn ?: "Hosting ${short(img.name)} (${mode.short}" + (if (lun > 0) ", Drive ${lun + 1})" else ")")) }
                 .onFailure { say(it.message) }
         }
     }
@@ -278,7 +281,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _busy.value = Busy("Resizing ${img.name}...", cancellable = false)
             Images.grow(img.rootPath, bytes)
-                .onSuccess { say("${img.name} is now ${formatSize(bytes)}") }
+                .onSuccess { say("${short(img.name)} is now ${formatSize(bytes)}") }
                 .onFailure { say(it.message) }
             _busy.value = null
             refresh()
@@ -304,7 +307,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     prefs.addCreated(img.rootPath)
                     _busy.value = Busy(title, false, progress = 1f, step = "Done")
                     delay(500)
-                    say("${img.name} is now ${formatSize(bytes)}, " + when {
+                    say("${short(img.name)} is now ${formatSize(bytes)}, " + when {
                         fs != null -> "empty ${fs.label}"
                         table == FsLayout.Table.NONE -> "blank"
                         else -> "one empty partition - format it on the PC"
@@ -328,7 +331,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .onSuccess {
                     prefs.renameCreated(img.rootPath, it)
                     Shortcuts.renamed(getApplication(), img.rootPath, it)
-                    say("Renamed to $newName")
+                    say("Renamed to ${short(newName)}")
                 }
                 .onFailure { say(it.message) }
             refresh()
@@ -340,7 +343,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             Images.delete(img.rootPath)
                 .onSuccess {
                     prefs.removeCreated(img.rootPath)
-                    say("Deleted ${img.name}")
+                    say("Deleted ${short(img.name)}")
                 }
                 .onFailure { say(it.message) }
             refresh()
@@ -384,7 +387,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     _busy.value = Busy(title, false, progress = 1f, step = "Done - ${plan.outName} is ready")
                     delay(500)
                     if (deleteAfter) Images.delete(img.rootPath)
-                    say("Unpacked to ${plan.outName}" + if (deleteAfter) ", ${img.name} deleted" else "")
+                    say("Unpacked to ${short(plan.outName)}" + if (deleteAfter) ", ${short(img.name)} deleted" else "")
                 }
                 .onFailure { say(it.message) }
             _busy.value = null
@@ -496,12 +499,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val (path, mode) = Shortcuts.parse(intent, prefs.existingShortcutToken()) ?: return@launch
             val name = path.substringAfterLast('/')
             if (!RootShell.run("[ -f ${RootShell.q(path)} ]").ok) {
-                say("$name was not found. It was renamed, moved or deleted: remove this shortcut.")
+                say("${short(name)} was not found. It was renamed, moved or deleted: remove this shortcut.")
                 return@launch
             }
-            if (usb.value?.lunOf(path)?.mode == mode) { say("$name is already hosted (${mode.short})"); return@launch }
+            if (usb.value?.lunOf(path)?.mode == mode) { say("${short(name)} is already hosted (${mode.short})"); return@launch }
             HostController.host(getApplication(), path, mode)
-                .onSuccess { warn -> say(warn ?: "Hosting $name (${mode.short})") }
+                .onSuccess { warn -> say(warn ?: "Hosting ${short(name)} (${mode.short})") }
                 .onFailure { say(it.message) }
         }
     }

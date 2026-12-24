@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -52,7 +53,6 @@ import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Memory
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -91,6 +91,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nikakvo.phonedrive.data.ChecksumType
@@ -254,66 +255,80 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
         },
         snackbarHost = { SnackbarHost(LocalSnackbar.current) },
     ) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad)) {
-            // Same height all the time on the page with the key pad: the keys must not move under the finger.
-            StatusRow(usb, fixedHeight = bootPage != null) { go(Screen.STATUS) }
+        BoxWithConstraints(Modifier.fillMaxSize().padding(pad)) {
+            // A phone in landscape or a small split window: the card, the chips and the buttons scroll with the content,
+            // or a large font leaves no room for it.
+            val low = maxHeight < 440.dp
             val err = listError
             // Family filter chips: only when the detected images have more than one family.
             val families = images.mapNotNull { img -> contents[img.rootPath]?.family?.let { img.rootPath to it } }.toMap()
             val present = FamilyFilter.entries.filter { f -> f != FamilyFilter.ALL && images.any { f.matches(families[it.rootPath]) } }
             val shown = ListView.apply(images, families, settings.sortBy, filter)
-            if (err == null && images.isNotEmpty() && (present.size > 1 || filter != FamilyFilter.ALL || bootPage != null)) {
-                // With Boot menu or BIOS setup open no chip is selected; each one leads back to its list.
-                FilterRow(filter.takeIf { bootPage == null }, listOf(FamilyFilter.ALL) + present,
-                    { f -> images.count { f.matches(families[it.rootPath]) } }) { vm.setFilter(it); vm.setBootPage(null) }
+            val head: @Composable () -> Unit = {
+                Column {
+                    // Same height all the time on the page with the key pad: the keys must not move under the finger.
+                    StatusRow(usb, fixedHeight = bootPage != null) { go(Screen.STATUS) }
+                    if (err == null && images.isNotEmpty() && (present.size > 1 || filter != FamilyFilter.ALL || bootPage != null)) {
+                        // With Boot menu or BIOS setup open no chip is selected; each one leads back to its list.
+                        FilterRow(filter.takeIf { bootPage == null }, listOf(FamilyFilter.ALL) + present,
+                            { f -> images.count { f.matches(families[it.rootPath]) } }) { vm.setFilter(it); vm.setBootPage(null) }
+                    }
+                    BootRow(bootPage, keySession, vm::tapBoot)
+                }
             }
-            BootRow(bootPage, keySession, vm::tapBoot)
-            val page = bootPage
-            if (page != null) BootKeyPage(vm, page, onImages = { vm.setBootPage(null) }, onHelp = { go(Screen.HELP) })
-            else when {
-                !settings.loaded -> {}
-                settings.imageDir.isEmpty() -> EmptyState(
-                    "Choose a folder for your images",
-                    "PhoneDrive lists the .iso and .img files of one folder in the phone's internal storage. Choose " +
-                        "a folder you already have (DriveDroid used \"iso\") or create a new one.",
-                    action = "CHOOSE FOLDER",
-                ) { picking = true }
-                err != null -> EmptyState("Images folder not found", err, action = "CHOOSE FOLDER") { picking = true }
-                images.isEmpty() -> EmptyState(
-                    "No images yet",
-                    "Put .iso or .img files into ${settings.imageDir}, or tap + to create a blank image.",
-                )
-                shown.isEmpty() -> EmptyState(
-                    "Nothing to show",
-                    "No image in ${settings.imageDir} matches the filter \"${filter.label}\".",
-                    action = "SHOW ALL",
-                ) { vm.setFilter(FamilyFilter.ALL) }
-                else -> LazyColumn(
-                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 96.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(shown, key = { it.rootPath }) { img ->
-                        val hostedLun = usb?.lunOf(img.rootPath)
-                        val hostedMode = hostedLun?.mode
-                        val content = contents[img.rootPath]
-                        val packed = content?.packed
-                        ImageRow(
-                            img = img,
-                            content = content,
-                            summary = content?.let { rowSummary(img, it, cdCapped) },
-                            hostedMode = hostedMode,
-                            // With two drives the chip also says which one.
-                            driveNo = if (usb?.hasSecond == true) hostedLun?.let { it.index + 1 } else null,
-                            onClick = {
-                                dlg = when {
-                                    hostedLun != null -> Dlg.Eject(img, hostedLun.index)
-                                    packed != null -> Dlg.Unpack(img, packed)
-                                    content != null && !content.hostable -> Dlg.Info(img.name, notHostableText(content))
-                                    else -> Dlg.Host(img)
-                                }
-                            },
-                            onLongClick = { dlg = Dlg.Menu(img) },
-                        )
+            // The part of the head that scrolls with the content, null when it stays above it.
+            val top = head.takeIf { low }
+            Column(Modifier.fillMaxSize()) {
+                if (!low) head()
+                val page = bootPage
+                if (page != null) BootKeyPage(vm, page, top, onImages = { vm.setBootPage(null) }, onHelp = { go(Screen.HELP) })
+                else when {
+                    !settings.loaded -> top?.invoke()
+                    settings.imageDir.isEmpty() -> EmptyState(
+                        "Choose a folder for your images",
+                        "PhoneDrive lists the .iso and .img files of one folder in the phone's internal storage. Choose " +
+                            "a folder you already have (DriveDroid used \"iso\") or create a new one.",
+                        top, action = "CHOOSE FOLDER",
+                    ) { picking = true }
+                    err != null -> EmptyState("Images folder not found", err, top, action = "CHOOSE FOLDER") { picking = true }
+                    images.isEmpty() -> EmptyState(
+                        "No images yet",
+                        "Put .iso or .img files into ${settings.imageDir}, or tap + to create a blank image.",
+                        top,
+                    )
+                    shown.isEmpty() -> EmptyState(
+                        "Nothing to show",
+                        "No image in ${settings.imageDir} matches the filter \"${filter.label}\".",
+                        top, action = "SHOW ALL",
+                    ) { vm.setFilter(FamilyFilter.ALL) }
+                    else -> LazyColumn(
+                        contentPadding = PaddingValues(top = if (low) 0.dp else 8.dp, bottom = 96.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (top != null) item(key = "head") { top() }
+                        items(shown, key = { it.rootPath }) { img ->
+                            val hostedLun = usb?.lunOf(img.rootPath)
+                            val hostedMode = hostedLun?.mode
+                            val content = contents[img.rootPath]
+                            val packed = content?.packed
+                            Box(Modifier.padding(horizontal = 12.dp)) { ImageRow(
+                                img = img,
+                                content = content,
+                                summary = content?.let { rowSummary(img, it, cdCapped) },
+                                hostedMode = hostedMode,
+                                // With two drives the chip also says which one.
+                                driveNo = if (usb?.hasSecond == true) hostedLun?.let { it.index + 1 } else null,
+                                onClick = {
+                                    dlg = when {
+                                        hostedLun != null -> Dlg.Eject(img, hostedLun.index)
+                                        packed != null -> Dlg.Unpack(img, packed)
+                                        content != null && !content.hostable -> Dlg.Info(img.name, notHostableText(content))
+                                        else -> Dlg.Host(img)
+                                    }
+                                },
+                                onLongClick = { dlg = Dlg.Menu(img) },
+                            ) }
+                        }
                     }
                 }
             }
@@ -344,7 +359,7 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
                 else { vm.host(d.img, mode, lun); null }
             },
         )
-        is Dlg.ConfirmWritable -> AlertDialog(
+        is Dlg.ConfirmWritable -> PdDialog(
             onDismissRequest = { dlg = null },
             icon = { Icon(Icons.Filled.Warning, null, tint = Warn) },
             title = { Text("Host writable?") },
@@ -360,9 +375,9 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
             confirmButton = { TextButton(onClick = { vm.host(d.img, HostMode.WRITABLE, d.lun); dlg = null }) { Text("HOST WRITABLE") } },
             dismissButton = { TextButton(onClick = { vm.host(d.img, HostMode.READ_ONLY, d.lun); dlg = null }) { Text("READ-ONLY") } },
         )
-        is Dlg.Eject -> AlertDialog(
+        is Dlg.Eject -> PdDialog(
             onDismissRequest = { dlg = null },
-            title = { Text("Eject ${d.img.name}?") },
+            title = { FileName(d.img.name, prefix = "Eject ", suffix = "?") },
             text = {
                 val other = usb?.drives?.any { it.index != d.lun } == true
                 Text("Eject the drive on the PC first if files are still being copied to it." +
@@ -373,7 +388,7 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
         )
         is Dlg.Menu -> {
             val hosted = usb?.lunOf(d.img.rootPath) != null
-            AlertDialog(
+            PdDialog(
                 onDismissRequest = { dlg = null },
                 title = { FileName(d.img.name) },
                 text = {
@@ -404,7 +419,7 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
             var name by remember(d) { mutableStateOf(d.img.name) }
             val target = com.nikakvo.phonedrive.ui.RenameName.target(name, d.img.name)
             val valid = target != null
-            AlertDialog(
+            PdDialog(
                 onDismissRequest = { dlg = null },
                 title = { Text("Rename image") },
                 text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("File name") }) },
@@ -438,11 +453,11 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
                 content?.kind == Kind.VOLUME -> "The file system and its files stay as they are, at their old size."
                 else -> "The new space is added at the end of the image."
             }
-            AlertDialog(
+            PdDialog(
                 onDismissRequest = { dlg = null },
                 title = { FileName(d.img.name, prefix = "Resize ") },
                 text = {
-                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Column {
                         Text("Current size: ${formatSize(d.img.size)}")
                         Spacer(Modifier.height(12.dp))
                         SizeField("New size", text, { text = it }, unit, { unit = it })
@@ -492,10 +507,10 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
                 dismissButton = { TextButton(onClick = { dlg = null }) { Text("CANCEL") } },
             )
         }
-        is Dlg.ConfirmErase -> AlertDialog(
+        is Dlg.ConfirmErase -> PdDialog(
             onDismissRequest = { dlg = null },
             icon = { Icon(Icons.Filled.Warning, null, tint = Bad) },
-            title = { Text("Erase ${d.img.name}?") },
+            title = { FileName(d.img.name, prefix = "Erase ", suffix = "?") },
             text = {
                 Text("Every file in the image is deleted and it becomes ${formatSize(d.bytes)} " + when {
                     d.fs != null -> "of empty ${d.fs.label}" + if (d.label.isNotEmpty()) " named \"${d.label}\"." else "."
@@ -513,7 +528,7 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
         is Dlg.Shortcut -> {
             val content = contents[d.img.rootPath]
             val cdNote = cdromNote(d.img, content, cdCapped)
-            AlertDialog(
+            PdDialog(
                 onDismissRequest = { dlg = null },
                 title = { Text("Add to home screen") },
                 text = {
@@ -546,7 +561,7 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
             val need = p?.let { (it.size ?: d.img.size) + Unpacker.RESERVE }
             val free = p?.free
             val tooBig = free != null && need != null && free < need
-            AlertDialog(
+            PdDialog(
                 onDismissRequest = { dlg = null },
                 title = { FileName(d.img.name, prefix = "Unpack ", suffix = "?") },
                 text = {
@@ -592,14 +607,14 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
                 dismissButton = { TextButton(onClick = { dlg = null }) { Text("CANCEL") } },
             )
         }
-        is Dlg.Delete -> AlertDialog(
+        is Dlg.Delete -> PdDialog(
             onDismissRequest = { dlg = null },
-            title = { Text("Delete ${d.img.name}?") },
+            title = { FileName(d.img.name, prefix = "Delete ", suffix = "?") },
             text = { Text("The file (${formatSize(d.img.size)}) is deleted from the phone. This cannot be undone.") },
             confirmButton = { TextButton(onClick = { vm.delete(d.img); dlg = null }) { Text("DELETE", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { dlg = null }) { Text("CANCEL") } },
         )
-        is Dlg.ChecksumPick -> AlertDialog(
+        is Dlg.ChecksumPick -> PdDialog(
             onDismissRequest = { dlg = null },
             title = { Text("Choose a checksum type") },
             text = {
@@ -616,9 +631,9 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
         )
         is Dlg.ChecksumResult -> {
             val copyText = rememberCopyText()
-            AlertDialog(
+            PdDialog(
                 onDismissRequest = { dlg = null },
-                title = { Text("${d.type.label} of ${d.img.name}") },
+                title = { FileName(d.img.name, prefix = "${d.type.label} of ") },
                 text = { SelectionContainer { Text(d.hash, fontFamily = FontFamily.Monospace) } },
                 confirmButton = { TextButton(onClick = { dlg = null }) { Text("CLOSE") } },
                 dismissButton = { TextButton(onClick = { copyText(d.hash) }) { Text("COPY") } },
@@ -627,7 +642,7 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
         is Dlg.VerifyResult -> {
             val notListed = d.expected.hash.isEmpty()
             val match = !notListed && d.expected.hash.equals(d.actual, ignoreCase = true)
-            AlertDialog(
+            PdDialog(
                 onDismissRequest = { dlg = null },
                 icon = {
                     Icon(if (match) Icons.Filled.CheckCircle else Icons.Filled.Error, null, tint = if (match) Ok else Bad)
@@ -669,9 +684,9 @@ fun MainScreen(vm: MainViewModel, go: (Screen) -> Unit) {
                 confirmButton = { TextButton(onClick = { dlg = null }) { Text("CLOSE") } },
             )
         }
-        is Dlg.Info -> AlertDialog(
+        is Dlg.Info -> PdDialog(
             onDismissRequest = { dlg = null },
-            title = { Text(d.title) },
+            title = { FileName(d.title) },
             text = { Text(d.text) },
             confirmButton = { TextButton(onClick = { dlg = null }) { Text("OK") } },
         )
@@ -924,17 +939,22 @@ private fun ModeChip(mode: HostMode, color: Color, driveNo: Int? = null) {
 }
 
 @Composable
-private fun EmptyState(title: String, text: String, action: String? = null, onAction: () -> Unit = {}) {
-    Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (action != null) {
-                Spacer(Modifier.height(8.dp))
-                Button(
-                    onClick = onAction,
-                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent),
-                ) { Text(action) }
+private fun EmptyState(
+    title: String, text: String, top: (@Composable () -> Unit)?, action: String? = null, onAction: () -> Unit = {},
+) {
+    Box(Modifier.fillMaxSize(), contentAlignment = if (top == null) Alignment.Center else Alignment.TopCenter) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            top?.invoke()
+            Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (action != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = onAction,
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent),
+                    ) { Text(action) }
+                }
             }
         }
     }
@@ -965,7 +985,7 @@ private fun HostSheet(
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {
-        Column(Modifier.padding(bottom = 20.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 20.dp)) {
             Text("Host image", style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = 24.dp))
             // The name on its own line, cut in the middle, so two long names that differ at the end stay apart.
@@ -981,24 +1001,25 @@ private fun HostSheet(
                 Row(
                     Modifier.padding(horizontal = 24.dp).padding(bottom = 8.dp).fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.background)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp)).padding(4.dp),
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp)).padding(4.dp)
+                        .height(IntrinsicSize.Min),
                 ) {
                     listOf(0, 1).forEach { i ->
                         val held = usb?.luns?.firstOrNull { it.index == i }?.file?.substringAfterLast('/')
                         val on = lun == i
                         val enabled = i == 0 || secondReady
                         Box(
-                            Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                            Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(12.dp))
                                 .background(if (on) AccentSoft else Color.Transparent)
                                 .then(if (on) Modifier.border(1.dp, Accent, RoundedCornerShape(12.dp)) else Modifier)
-                                .clickable(enabled = enabled) { lun = i }.padding(vertical = 10.dp),
+                                .clickable(enabled = enabled) { lun = i }.padding(horizontal = 8.dp, vertical = 10.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 "Drive ${i + 1}" + (if (!held.isNullOrEmpty()) " - swap" else ""),
                                 color = when { on -> OnAccentSoft; enabled -> TextSecondary; else -> TextSecondary.copy(alpha = 0.4f) },
                                 fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
                             )
                         }
                     }
